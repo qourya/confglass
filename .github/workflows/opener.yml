@@ -1,0 +1,44 @@
+name: NPV opener
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Install locked toolchains
+        run: |
+          npm install --global pnpm@12.31.0
+          pnpm install --frozen-lockfile
+          rustup show active-toolchain
+          binding=wasm-bindgen-0.2.132-x86_64-unknown-linux-musl
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/wasm.tar.gz" "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.132/$binding.tar.gz"
+          echo "b541dbefbab6f8aa68dd86bc0f52a3877bd5ef042bc851639616536ead9bc630  $RUNNER_TEMP/wasm.tar.gz" | sha256sum --check
+          tar xzf "$RUNNER_TEMP/wasm.tar.gz" -C "$HOME/.cargo/bin" --strip-components=1 "$binding/wasm-bindgen"
+          cargo install cargo-fuzz --version 0.13.2 --locked
+          rustup toolchain install nightly-2026-12-31 --profile minimal
+      - name: Check and test
+        run: |
+          cargo fmt --all --check
+          cargo clippy --all-targets --locked -- -D warnings
+          pnpm check
+          pnpm test
+          node scripts/seed-fuzz.mjs
+          cargo +nightly-2026-12-31 fuzz run formats -- -runs=100000 -max_len=8192
+      - name: Verify production and portable builds
+        run: |
+          pnpm exec playwright install --with-deps chromium firefox webkit
+          pnpm test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: confglass-static
+          path: build
+          if-no-files-found: error

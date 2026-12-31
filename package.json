@@ -1,0 +1,32 @@
+{
+  "name": "confglass",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "wasm": "cargo build --locked --release -p npv --target wasm32-unknown-unknown && wasm-bindgen --target web --omit-default-module-path --out-dir src/lib/wasm target/wasm32-unknown-unknown/release/npv.wasm",
+    "dev": "pnpm wasm && vite dev",
+    "build": "pnpm wasm && vite build --config vite.opener.ts && vite build && node scripts/portable.mjs",
+    "check": "pnpm wasm && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "test": "cargo test --locked && pnpm wasm && vitest run",
+    "test:e2e": "pnpm build && playwright test"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist": "6.0.2",
+    "@playwright/test": "1.66.1",
+    "@sveltejs/adapter-static": "4.0.3",
+    "@sveltejs/kit": "3.7.1",
+    "@sveltejs/ts-content-mapper": "0.2.2",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@types/node": "26.6.12",
+    "svelte": "5.64.0",
+    "svelte-check": "4.8.2",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

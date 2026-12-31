@@ -1,0 +1,3 @@
+minimumReleaseAgeExclude:
+  - '@sveltejs/adapter-static@4.0.3'
+  - '@sveltejs/kit@3.7.1'
