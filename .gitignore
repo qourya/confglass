@@ -13,3 +13,4 @@
 *.npvo
 .env*
 /private/
+/static/opener/
