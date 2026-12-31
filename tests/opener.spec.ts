@@ -1,0 +1,115 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { fixture, sample } from './fixtures';
+
+const portable = pathToFileURL('build/Confglass.html').href;
+const choose = (page: Page, buffer: Buffer, name = 'test.npvs') =>
+  page.locator('input[type=file]').setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
+async function save(page: Page, button: string) {
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: button, exact: true }).click();
+  const file = await downloading;
+  expect(await file.failure()).toBeNull();
+  return readFile(await file.path());
+}
+
+for (const mode of ['online', 'offline', 'portable']) {
+  test(mode + ' · create and reopen both exports with no outbound requests', async ({ page,context }) => {
+    const network: string[] = [];
+    const problems: string[] = [];
+    let ready = false;
+    context.on('request', r => {
+      if (r.url().startsWith('blob:') || r.url().startsWith('data:')) return;
+      if (ready || (mode === 'portable' ? r.url() !== portable : !r.url().startsWith('http://127.0.0.1:4173/'))) {
+        network.push(r.resourceType());
+      }
+    });
+    page.on('websocket', () => network.push('websocket'));
+    page.on('pageerror', e => problems.push(e.name));
+    page.on('console', e => { if (e.type() === 'error') problems.push('console error'); });
+    await page.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', e => console.error(e.violatedDirective));
+    });
+    if (mode === 'portable') await context.setOffline(true);
+    if (mode === 'portable' && process.env.PORTABLE_IN_MEMORY) {
+      // Managed browsers can prohibit all file: navigation. Exercise the standalone
+      // document with no server and the network disabled from the start.
+      await page.setContent(await readFile('build/Confglass.html', 'utf8'));
+    } else {
+      await page.goto(mode === 'portable' ? portable : '/');
+    }
+    await expect(page.getByText('Offline ready')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    ready = true;
+    if (mode === 'offline') await context.setOffline(true);
+    const password = '  ' + randomUUID() + '  ';
+    const data = JSON.stringify({ ...sample, marker: randomUUID(), label: '<img src="https://demo.invalid/">' });
+    await page.getByText('Create file').click();
+    await page.getByLabel('Configuration JSON').fill(data);
+    const plain = await save(page, 'Download .npvs');
+    expect(plain.subarray(0,6).toString()).toBe('NPVO1\n');
+    await page.getByLabel('Protect with a password').check();
+    await page.getByLabel('New password').fill(password);
+    const ciphertext = await save(page,'Download .npvs');
+    expect(ciphertext.subarray(0,5).toString()).toBe('NPVS\x01');
+    expect(ciphertext.includes(password)).toBe(false);
+    await page.getByLabel('New password').fill(password);
+    const second = await save(page,'Download .npvs');
+    expect(second.equals(ciphertext)).toBe(false);
+    await page.getByRole('button', {name: 'Open file',exact:true}).click();
+    await choose(page, ciphertext);
+    await page.getByLabel('Creator password').fill('wrong');
+    await page.getByRole('button', {name: 'Open with password'}).click();
+    await expect(page.getByRole('alert')).toContainText('Incorrect');
+    await expect(page.locator('textarea')).toHaveCount(0);
+    await page.getByLabel('Creator password').fill(password);
+    await page.getByLabel('Creator password').press('Enter');
+    await expect(page.getByText(/Creator signature unverified/)).toBeVisible();
+    expect(JSON.parse((await save(page,'Download JSON')).toString())).toEqual(JSON.parse(data));
+    await page.getByLabel('Clear file').click();
+    await choose(page,plain);
+    await expect(page.getByText('1 configuration', {exact:true})).toBeVisible();
+    await page.getByText('Edit & export').click();
+    expect(JSON.parse(await page.getByLabel('Configuration JSON').inputValue())).toEqual(JSON.parse(data));
+    await page.getByText('Clear all').click();
+    await page.getByLabel('Use dark theme').click();
+    await page.getByText('File compatibility').click();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      if (location.protocol === 'http:' && (localStorage.length || sessionStorage.length)) throw Error('persistent storage');
+    });
+    await page.waitForTimeout(250);
+    expect(network).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+}
+
+test('locked, malformed and unsupported files get distinct messages', async ({page}) => {
+  await page.goto('/');
+  await expect(page.getByText('Offline ready')).toBeVisible();
+  for (const [text, message] of [['NPVT1','application key'], ['NPVS\x06','unsupported'],
+    ['NPVS\x01', 'incomplete'], ['NPVO1{','JSON syntax'], ['abc','no recognized']]) {
+    await choose(page,Buffer.from(text),'test.npvt');
+    await expect(page.getByRole('alert')).toContainText(message);
+    await page.getByLabel('Clear file').click();
+  }
+  await choose(page, Buffer.alloc(1024*1024+1));
+  await expect(page.getByRole('alert')).toContainText('1 MiB');
+});
+
+test('mobile layout and v5 import while disconnected', async ({page,context}) => {
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.goto('/');
+  await expect(page.getByText('Offline ready')).toBeVisible();
+  await context.setOffline(true);
+  const pass = randomUUID();
+  await choose(page, fixture(5,pass), 'a'.repeat(100)+'.npvs');
+  await page.getByLabel('Creator password').fill(pass);
+  await page.getByRole('button', {name:'Open with password'}).click();
+  await expect(page.locator('textarea')).toHaveValue(/demo\.invalid/);
+  await expect(page.getByText(/NPVS v5/).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

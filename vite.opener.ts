@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [svelte({ configFile: false })],
   publicDir: false,
   base: './',
-  worker: { format: 'es' },
+  worker: { format: 'iife' },
   build: {
     outDir: 'static/opener',
     emptyOutDir: true,
