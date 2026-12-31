@@ -15,3 +15,11 @@ Verify release and maintenance status at installation. Commit dependency locks. 
 - Use licensed local IPinfo Lite or GeoLite2 data, dated CDN ranges and explicit opt-in to Check-Host. Keep external providers replaceable.
 - Use fixed-point money calculations with explicit rounding and load ECharts only for financial views.
 - For 3x-ui, verify permissions against the deployed version and required endpoints. Monitor access alone may not cover client traffic. Treat node-sync as write-capable, disclose that scope before connection and require endpoint coverage. Prefer scoped expiring tokens, encrypt at rest with keys outside SQLite and support revocation. Reject private, local and reserved destinations for user-supplied panel URLs, including after DNS resolution and redirects. Consider an outbound seller agent for private panels.
+
+## Opener build
+
+The prerendered page disables SvelteKit client routing. SvelteKit 3 can request version information when the tab regains focus even with polling disabled. A small Vite entry mounts the Svelte UI without that runtime. Vite embeds one classic blob worker so the same bundle also runs from a local document. The worker inherits the page CSP, which disallows connections and permits Wasm compilation. The portable build hashes its inline script and stylesheet.
+
+RustCrypto provides PBKDF2-HMAC-SHA256, ChaCha20-Poly1305, SHA-256 and HKDF. The v1 writer uses 600,000 rounds, fresh randomness from the browser for every export and an explicit unsigned layout. The parser limits work before derivation and releases no configuration until the required authentication checks pass. The worker clears transferred buffers and Rust uses zeroizing key buffers. JavaScript strings and all browser-managed copies cannot be reliably erased.
+
+Release metadata was checked at installation. The initial build uses Rust 1.101.0, wasm-bindgen 0.2.132, Node 26.15.1, Svelte 5.64.0, SvelteKit 3.7.1, adapter-static 4.0.3, Vite 8.4.6 and TypeScript 7.1.2. The lockfiles are authoritative.
