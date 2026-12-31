@@ -47,6 +47,8 @@ for (const mode of ['online', 'offline', 'portable']) {
     const password = '  ' + randomUUID() + '  ';
     const data = JSON.stringify({ ...sample, marker: randomUUID(), label: '<img src="https://demo.invalid/">' });
     await page.getByText('Create file').click();
+    await page.getByText('Use example').click();
+    await expect(page.getByLabel('Configuration JSON')).toHaveValue(/example\.invalid/);
     await page.getByLabel('Configuration JSON').fill(data);
     const plain = await save(page, 'Download .npvs');
     expect(plain.subarray(0,6).toString()).toBe('NPVO1\n');

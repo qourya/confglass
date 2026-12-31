@@ -114,7 +114,7 @@
     error = status = '';
     source = JSON.stringify({configs: [{name: 'Example profile', v2rayProfile: {
       configType: 5, server: 'example.invalid', serverPort: '443',
-      password: crypto.randomUUID(), method: 'none'
+      password: '00000000-0000-4000-8000-000000000000', method: 'none'
     }}]}, null, 2);
   }
 </script>
