@@ -113,7 +113,8 @@
   function example() {
     error = status = '';
     source = JSON.stringify({configs: [{name: 'Example profile', v2rayProfile: {
-      configType: 5, server: 'example.invalid', serverPort: '443', method: 'none'
+      configType: 5, server: 'example.invalid', serverPort: '443',
+      password: crypto.randomUUID(), method: 'none'
     }}]}, null, 2);
   }
 </script>
@@ -163,7 +164,7 @@
               ondrop={(e) => { e.preventDefault(); dragging = false; choose(e.dataTransfer?.files ?? null); }}>
               <Folder/>
               <strong>{dragging ? 'Release to open' : 'Drop your file here'}</strong>
-              <span class="file-types">.npvt or .npvs <span>·</span> Up to 1 MiB</span>
+              <span class="file-types">.npvs <span>·</span> .npvt detection only <span>·</span> 1 MiB max</span>
               <span class="primary"><Icon name="up"/>{ready || error ? 'Choose file' : 'Starting…'}</span>
             </button>
           {:else}
@@ -184,6 +185,12 @@
                 <p class="notice">Password accepted. Creator signature unverified.
                   {#if opened.format === 'NPVS v5'}Field references are reconstructed. Check numeric values before use. The optional trailer is unverified.{/if}
                 </p>
+              {/if}
+              {#if opened.references}
+                <details>
+                  <summary><Icon name="info" size={16}/>Original field references<Icon name="chevron" size={16}/></summary>
+                  <textarea readonly spellcheck="false" autocomplete="off" aria-label="Original field references" value={opened.references}></textarea>
+                </details>
               {/if}
               <div class="actions">
                 <button class="quiet" onclick={convert}><Icon name="edit" size={16}/>Edit &amp; export</button>

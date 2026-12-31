@@ -122,5 +122,5 @@ textarea { resize:vertical; min-height:160px; height:230px; font:13px/1.6 ui-mon
   dd { margin-bottom:9px; }
   .actions button { width:100%; }
   input[type=password], textarea { font-size:16px; }
-  .file-types { font-size:13px; }
+  .file-types { font-size:12px; gap:5px; }
 }

@@ -1,5 +1,5 @@
 export const maxBytes = 1024 * 1024;
-export interface Opened { format: string; count: number; text: string }
+export interface Opened { format: string; count: number; text: string; references: string | null }
 export interface Job {
   action: 'open' | 'create';
   input: Uint8Array;

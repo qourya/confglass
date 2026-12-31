@@ -109,7 +109,7 @@ test('mobile layout and v5 import while disconnected', async ({page,context}) =>
   await choose(page, fixture(5,pass), 'a'.repeat(100)+'.npvs');
   await page.getByLabel('Creator password').fill(pass);
   await page.getByRole('button', {name:'Open with password'}).click();
-  await expect(page.locator('textarea')).toHaveValue(/demo\.invalid/);
+  await expect(page.locator('#result')).toHaveValue(/demo\.invalid/);
   await expect(page.getByText(/NPVS v5/).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

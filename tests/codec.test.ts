@@ -12,6 +12,7 @@ test.each([0, 1, 5] as const)('independent v%i password import, truncation and a
   const file = fixture(v, pass.toString());
   const opened = JSON.parse(decode(file, pass));
   expect(opened.format).toBe('NPVS v' + v);
+  if (v === 5) expect(JSON.parse(opened.references).configs[0].host).toBe(20);
   expect(JSON.parse(opened.text)).toEqual(v === 5 ?
     { configs: [{ name: '  demo  ', host: 'demo.invalid', configType: 5, port: 443 }] } : sample);
   expect(() => decode(file, [])).toThrow('Password');

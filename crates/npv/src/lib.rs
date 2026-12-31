@@ -30,6 +30,7 @@ pub struct Opened {
     pub format: &'static str,
     pub count: usize,
     pub text: String,
+    pub references: Option<String>,
 }
 
 pub fn open(input: &[u8], password: &[u8]) -> Result<Opened> {
@@ -40,6 +41,7 @@ pub fn open(input: &[u8], password: &[u8]) -> Result<Opened> {
         return Err(Error::PasswordSize);
     }
     let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
+    let mut references = None;
     let (format, doc) = if let Some(bytes) = input.strip_prefix(b"NPVO1") {
         if !matches!(bytes.first(), Some(b'{' | b' ' | b'\t' | b'\n' | b'\r')) {
             return Err(Error::Version);
@@ -56,7 +58,11 @@ pub fn open(input: &[u8], password: &[u8]) -> Result<Opened> {
                     password::read(&env, password)?,
                 )
             }
-            (5, body) => ("NPVS v5", records::read(&Envelope::parse(body)?, password)?),
+            (5, body) => {
+                let (doc, original) = records::read(&Envelope::parse(body)?, password)?;
+                references = Some(original);
+                ("NPVS v5", doc)
+            }
             _ => return Err(Error::Version),
         }
     } else if input.starts_with(b"NPV") {
@@ -76,6 +82,7 @@ pub fn open(input: &[u8], password: &[u8]) -> Result<Opened> {
         format,
         count,
         text,
+        references,
     })
 }
 
@@ -156,10 +163,11 @@ mod wasm {
         let file = Zeroizing::new(input);
         let secret = Zeroizing::new(secret);
         let data = open(&file, &secret).map_err(|e| format!("{e:?}"))?;
-        Ok(
-            serde_json::json!({"format":data.format,"count":data.count,"text":data.text})
-                .to_string(),
-        )
+        Ok(serde_json::json!({
+            "format":data.format, "count":data.count, "text":data.text,
+            "references":data.references
+        })
+        .to_string())
     }
 
     #[wasm_bindgen]

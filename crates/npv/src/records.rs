@@ -13,7 +13,7 @@ fn subkey(key: &[u8], salt: &[u8], info: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
     Ok(out)
 }
 
-pub fn read(env: &Envelope, password: &[u8]) -> Result<Value> {
+pub fn read(env: &Envelope, password: &[u8]) -> Result<(Value, String)> {
     let mut header = Cursor(env.header);
     if header.take(1)? != [1] {
         return Err(Error::Version);
@@ -77,6 +77,9 @@ pub fn read(env: &Envelope, password: &[u8]) -> Result<Value> {
         fields.insert(seq, password::unseal(&key[..], &[0; 12], record, &aad)?);
     }
     let mut doc = json::parse(&fields.remove(&u16::MAX).ok_or(Error::Damaged)?)?;
+    // Keep the authenticated source available for comparison. In v5 a numeric
+    // literal and a reference can be indistinguishable without a profile schema.
+    let original = serde_json::to_string_pretty(&doc).map_err(|_| Error::Json)?;
     let configs = doc.get_mut("configs").ok_or(Error::Profiles)?;
     // Bound expansion of repeated references even if the encrypted file was tiny.
     let mut remaining = LIMIT;
@@ -100,5 +103,5 @@ pub fn read(env: &Envelope, password: &[u8]) -> Result<Value> {
         }
         Ok(())
     })?;
-    Ok(doc)
+    Ok((doc, original))
 }
