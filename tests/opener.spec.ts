@@ -115,3 +115,22 @@ test('mobile layout and v5 import while disconnected', async ({page,context}) =>
   await expect(page.getByText(/NPVS v5/).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
+
+test('an application-key export explains the lock and never prompts for a password', async ({page, context}) => {
+  await page.goto('/');
+  await expect(page.getByText('Offline ready')).toBeVisible();
+  await context.setOffline(true);
+  const synthetic = fixture(5, randomUUID());
+  synthetic[9 + 50] = 2;
+  await choose(page, synthetic);
+  await expect(page.getByRole('status')).toContainText('Application key required');
+  await expect(page.getByRole('status')).toContainText('no creator password option');
+  await expect(page.locator('input[type=password],textarea')).toHaveCount(0);
+  const picking = page.waitForEvent('filechooser');
+  await page.getByText('Choose another file').click();
+  const chooser = await picking;
+  await chooser.setFiles({name: 'new.npvs', mimeType: 'application/octet-stream',
+    buffer: Buffer.from('NPVO1\n' + JSON.stringify(sample))});
+  await expect(page.locator('#result')).toHaveValue(/demo\.invalid/);
+  await expect(page.getByText('Application key required')).toHaveCount(0);
+});

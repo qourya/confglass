@@ -81,6 +81,10 @@ details[open] summary svg:last-child { transform:rotate(180deg); }
 dl { padding:10px 29px; display:grid; grid-template-columns:auto 1fr; gap:12px 24px; }
 dt { color:var(--ink); font-weight:590; }
 .file-row { gap:14px; padding:16px 22px 16px 16px; border:1px solid var(--line); border-radius:12px; margin-bottom:22px; }
+.locked { border-radius:12px; padding:18px; background:var(--tint); border:1px solid var(--line); margin-bottom:20px; }
+.locked strong { display:flex; align-items:center; gap:8px; font-weight:620; }
+.locked strong svg { color:var(--accent); }
+.locked p { margin-top:8px; color:var(--muted); font-size:14px; }
 .file-row div { flex:1; min-width:0; }
 .file-row strong { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .tile { border-radius:10px; width:42px; height:44px; background:var(--wash); color:var(--accent); }

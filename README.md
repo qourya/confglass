@@ -10,7 +10,7 @@ A self-hostable toolkit for VPN configurations. The first milestone is a local N
 2. Open **Confglass.html** in a modern browser with JavaScript and WebAssembly enabled. It works without an internet connection. For managed browsers that block local HTML, use the hosted version below.
 3. In **Open file**, drop a file or select **Choose file**. Supply the exact creator password if prompted. Inspect the result before exporting. **Download JSON** writes unencrypted data that may contain credentials.
 4. Select **Edit & export** to start from the result, or **Create file** to paste an NPV JSON object. **Use example** inserts a deliberately non-routable profile. A document must include a `configs` array of nonempty profile objects. Confglass checks the container structure and preserves unknown fields. It does not validate connectivity.
-5. For an open export, leave **Protect with a password** off. For experimental password export, enable it and enter a new, strong password. **Download .npvs** saves the file. Keep the original until the new export imports successfully.
+5. For an open export, leave **Protect with a password** off. For password export, enable it and enter a new, strong password. **Download .npvs** saves the file. Keep the original until the new export imports successfully.
 6. Clear the file or close the tab when finished. The app clears working buffers where possible. Browser extensions, password managers, downloaded copies and a compromised host are outside this guarantee. Use a trusted build and device.
 
 ## Compatibility
@@ -20,13 +20,17 @@ The file header determines the format. Renaming a file cannot convert it.
 | Format | Open | Create |
 | --- | --- | --- |
 | Open NPVO1 JSON, commonly named .npvs | Yes, including encoded string fields | Yes, unencrypted .npvs |
-| NPVS v0 or v1, creator password | Yes | Experimental v1 only, unsigned |
+| NPVS v0 or v1, creator password | Yes | v1 only, unsigned |
 | NPVS v5, creator password | Yes, with reconstructed fields | No v5 writer |
 | Legacy NPVT1 and NPVTSUB1 | Detected, requires an unavailable application key | No |
 | Application-key or recipient-key NPVS | Reports the key requirement | No |
 | Unknown version | Reports unsupported version | No |
 
-**NPV Tunnel import remains unverified.** Confglass authenticates the encrypted payload with the supplied password. It does not verify creator identity, the outer creator signature or the optional v5 trailer. The v1 writer follows the public synthetic interchange layout with an empty signature slot. NPV Tunnel may require a signed export. Never assume an export preserves publisher policies or permissions.
+**NPV Tunnel accepted both demo exports** in a user import test, one open NPVO1 file and one password-protected NPVS v1 file. The app version and platform were not recorded. Other versions and profiles still need testing. Confglass authenticates the encrypted payload with the supplied password. It does not verify creator identity, the outer creator signature or the optional v5 trailer. The v1 writer follows the public synthetic interchange layout with an empty signature slot. Other app versions may require a signed export. Never assume an export preserves publisher policies or permissions.
+
+### Why an application-only file stays locked
+
+An application-key export can open in NPV Tunnel without prompting for a password because the application supplies the key. That key is unavailable to Confglass. Matching the filename, user interface or app identifier does not supply it. If you control the original configuration, use NPV Tunnel’s supported export options to make a new copy with a creator password. Otherwise ask the creator for a password-protected export. Do not share the configuration or the password in a support issue.
 
 In v5, numeric values matching field IDs can be ambiguous. Compare **Original field references** with the result before using it. Exporting creates a new document from the displayed JSON. It does not preserve the original encrypted container. No password guessing, application keys, proprietary lookup tables or private fixtures are included.
 

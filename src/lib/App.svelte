@@ -15,6 +15,7 @@
   let mode = $state<'open' | 'create'>('open');
   let file = $state<File>();
   let opened = $state<Opened>();
+  let appLocked = $state(false);
   let secret = $state('');
   let protect = $state(false);
   let source = $state('');
@@ -48,7 +49,9 @@
         if ('ready' in data) {
           ready = true;
         } else if ('error' in data) {
-          if (data.error === 'Password' && mode === 'open') {
+          if (data.error === 'AppKey' && mode === 'open') {
+            appLocked = true;
+          } else if (data.error === 'Password' && mode === 'open') {
             protect = true;
             await tick();
             passwordField?.focus();
@@ -71,6 +74,7 @@
     if (busy) return;
     mode = next;
     file = undefined;
+    appLocked = false;
     opened = undefined;
     source = secret = status = '';
     if (ready) error = '';
@@ -198,8 +202,15 @@
                   <Icon name="down"/>Download JSON
                 </button>
               </div>
-            {:else if !protect && !busy}
-              <button class="quiet" onclick={() => clear('open')}>Choose another file</button>
+            {:else if appLocked}
+              <div class="locked" role="status">
+                <strong><Icon name="lock" size={17}/>Application key required</strong>
+                <p>This NPVS file uses NPV Tunnel’s application key. It has no creator password option, so Confglass can’t open this copy.</p>
+                <p>Open it in NPV Tunnel, or ask the creator for a new export protected by a password you can use.</p>
+              </div>
+            {/if}
+            {#if !opened && !protect && !busy}
+              <button class="quiet" onclick={() => { clear('open'); picker?.click(); }}>Choose another file</button>
             {/if}
           {/if}
         {:else}
@@ -219,7 +230,7 @@
             Protect with a password
           </label>
           <p class="notice">{protect
-            ? 'Experimental NPVS v1 · Encrypted and unsigned. NPV Tunnel may reject this file.'
+            ? 'NPVS v1 · Encrypted and unsigned. Keep the original until you confirm import.'
             : 'Open NPVO1 · Anyone with the file can read its contents.'}</p>
         {/if}
         {#if protect}
@@ -250,7 +261,7 @@
       <summary><Icon name="info" size={17}/>File compatibility<Icon name="chevron" size={17}/></summary>
       <dl>
         <dt>Open exports</dt><dd>Read and create unencrypted NPVO1 files, including those named .npvs.</dd>
-        <dt>Password exports</dt><dd>Read NPVS v0, v1 and v5 with the creator password. New encrypted v1 files are experimental and unsigned. Import into NPV Tunnel is unconfirmed.</dd>
+        <dt>Password exports</dt><dd>Read NPVS v0, v1 and v5 with the creator password. NPV Tunnel accepted the open and password-protected v1 demos. New v1 exports are unsigned. Compatibility may vary by app version.</dd>
         <dt>Locked formats</dt><dd>Legacy NPVT and exports requiring an application or recipient key are recognized only. Ask the creator for an open or password-protected NPVS file.</dd>
       </dl>
     </details>
