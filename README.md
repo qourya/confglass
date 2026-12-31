@@ -36,6 +36,14 @@ In v5, numeric values matching field IDs can be ambiguous. Compare **Original fi
 
 One file at a time, at most 1 MiB including container overhead, 2,000 profiles, 32 nesting levels, 50,000 JSON values, 1,024 UTF-8 password bytes and 2,000,000 password derivation rounds. Duplicate field names, reserved prototype keys and out-of-range integers are rejected.
 
+## GitHub Pages
+
+The `gh-pages` release branch serves the standalone build as `index.html`. It has no dependency on a server root, so the GitHub project path works unchanged. The branch contains this file and an empty `.nojekyll` marker only. GitHub receives ordinary page requests. The opener processes your configuration in the browser.
+
+1. Open the repository on GitHub and choose **Settings → Pages**. Under **Build and deployment**, set **Source** to **Deploy from a branch**.
+2. Choose **gh-pages** and **/ (root)**, then select **Save**. Use **Visit site** after deployment finishes. The site is normally public even when the source repository is private. A private personal repository needs GitHub Pro or another [eligible plan](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages).
+3. To update the release, download the tested static artifact, rename `Confglass.html` to `index.html`, then use **Add file → Upload files** on the **gh-pages** branch to replace only that file. A release stays pinned until you update it. Never upload samples to the branch.
+
 ## Self-host
 
 Serve the complete contents of the built `build/` directory or the extracted artifact as static files over HTTPS. Keep the file names intact and serve JavaScript, CSS and fonts with their normal MIME types. No runtime Node, Rust, database or API is required. A single-file deployment can instead serve `Confglass.html` as the index. Avoid third-party script injection, HTML rewriting and automatic minification because they can break CSP hashes or expose inputs.

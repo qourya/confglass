@@ -6,7 +6,9 @@ import { extname } from 'node:path';
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 createServer(async (request, response) => {
-  const path = request.url === '/' ? '/index.html' : request.url;
+  // The Pages branch serves the self-contained document at the project root.
+  const path = request.url === '/confglass/' ? '/Confglass.html'
+    : request.url === '/' ? '/index.html' : request.url;
   if (!/^\/[\w./-]+$/.test(path) || path.includes('..') || !mime[extname(path)]) {
     response.writeHead(404).end();
     return;

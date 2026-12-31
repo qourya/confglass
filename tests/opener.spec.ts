@@ -15,14 +15,18 @@ async function save(page: Page, button: string) {
   return readFile(await file.path());
 }
 
-for (const mode of ['online', 'offline', 'portable']) {
+for (const mode of ['online', 'offline', 'portable', 'pages']) {
   test(mode + ' · create and reopen both exports with no outbound requests', async ({ page,context }) => {
     const network: string[] = [];
     const problems: string[] = [];
     let ready = false;
     context.on('request', r => {
       if (r.url().startsWith('blob:') || r.url().startsWith('data:')) return;
-      if (ready || (mode === 'portable' ? r.url() !== portable : !r.url().startsWith('http://127.0.0.1:4173/'))) {
+      const host = 'http://127.0.0.1:4173/';
+      const allowed = mode === 'portable' ? r.url() === portable
+        : mode === 'pages' ? r.url() === host + 'confglass/'
+        : r.url().startsWith(host);
+      if (ready || !allowed) {
         network.push(r.resourceType());
       }
     });
@@ -38,12 +42,12 @@ for (const mode of ['online', 'offline', 'portable']) {
       // document with no server and the network disabled from the start.
       await page.setContent(await readFile('build/Confglass.html', 'utf8'));
     } else {
-      await page.goto(mode === 'portable' ? portable : '/');
+      await page.goto(mode === 'portable' ? portable : mode === 'pages' ? '/confglass/' : '/');
     }
     await expect(page.getByText('Offline ready')).toBeVisible();
     await page.evaluate(() => document.fonts.ready.then(() => true));
     ready = true;
-    if (mode === 'offline') await context.setOffline(true);
+    if (mode === 'offline' || mode === 'pages') await context.setOffline(true);
     const password = '  ' + randomUUID() + '  ';
     const data = JSON.stringify({ ...sample, marker: randomUUID(), label: '<img src="https://demo.invalid/">' });
     await page.getByText('Create file').click();
