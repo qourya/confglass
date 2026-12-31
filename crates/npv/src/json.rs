@@ -59,7 +59,11 @@ impl<'de> Visitor<'de> for Budget<'_> {
     fn visit_u64<E>(self, v: u64) -> std::result::Result<Value, E> {
         Ok(v.into())
     }
-    fn visit_f64<E>(self, v: f64) -> std::result::Result<Value, E> {
+    fn visit_f64<E: de::Error>(self, v: f64) -> std::result::Result<Value, E> {
+        // serde_json falls back to f64 on integer overflow. Never silently round such an ID.
+        if v.abs() >= (1_u64 << 53) as f64 {
+            return Err(de::Error::custom("number out of range"));
+        }
         Ok(v.into())
     }
     fn visit_str<E>(self, v: &str) -> std::result::Result<Value, E> {

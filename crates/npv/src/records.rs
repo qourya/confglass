@@ -85,13 +85,12 @@ pub fn read(env: &Envelope, password: &[u8]) -> Result<Value> {
             && let Some(bytes) = fields.get(&seq)
         {
             remaining = remaining.checked_sub(bytes.len()).ok_or(Error::Size)?;
-            let text = std::str::from_utf8(bytes)
-                .map_err(|_| Error::Encoding)?
-                .trim();
+            let raw = std::str::from_utf8(bytes).map_err(|_| Error::Encoding)?;
+            let text = raw.trim();
             *item = Value::String(if text.starts_with('"') && text.ends_with('"') {
                 serde_json::from_str::<String>(text).map_err(|_| Error::Encoding)?
             } else {
-                text.into()
+                raw.into()
             });
         }
         if let Value::String(s) = item

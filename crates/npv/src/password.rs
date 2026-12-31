@@ -58,8 +58,13 @@ pub fn read(env: &Envelope, password: &[u8]) -> Result<Value> {
     let Some(block) = header.get("passphrase").filter(|b| !b.is_null()) else {
         return Err(if header.get("appKey").is_some_and(|k| !k.is_null()) {
             Error::AppKey
-        } else {
+        } else if header["recipients"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
+        {
             Error::RecipientKey
+        } else {
+            Error::Damaged
         });
     };
     if block["kdf"] != "pbkdf2-hmac-sha256" {
