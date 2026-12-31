@@ -1,0 +1,15 @@
+/node_modules/
+/.svelte-kit/
+/build/
+/target/
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/src/lib/wasm/
+/test-results/
+/playwright-report/
+*.npvt
+*.npvs
+*.npvo
+.env*
+/private/
