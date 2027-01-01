@@ -18,7 +18,7 @@ test('both recipients can open using a scalar or PKCS#8, with a single optional 
     for (const key of [secret,pkcs8]) {
       const result = parse(file,key);
       expect(JSON.parse(result.text)).toEqual(sample);
-      expect(result.format).toContain('recipient');
+      expect(result.recipient).toBe(true);
     }
     for (const enc of ['base64','base64url'] as const) {
       const wrapped = Buffer.from(file.toString(enc).replace(/.{2}/g,'$&\r\n'));
@@ -101,4 +101,39 @@ test('v0/v1 omitted password defaults and Base64 transport are accepted', () => 
     bad[4] = v === 0 ? 1 : 0;
     expect(() => decode(bad,[])).toThrow('Version');
   }
+});
+
+test('compact v5 uses only the explicit matching key and authenticates metadata and every field', () => {
+  const {keys,file} = recipientFixture({compact:true});
+  expect(() => decode(file,Buffer.from(keys[0].secret))).toThrow('RecipientKey');
+  for (const key of keys) {
+    const opened = parse(file,key.pem);
+    expect(opened.recipient).toBe(true);
+    expect(opened.format).toBe('NPVS v5');
+    expect(JSON.parse(opened.references).configs[0].host).toBe(20);
+    expect(JSON.parse(opened.text).configs[0].host).toBe('demo.invalid');
+  }
+  expect(() => parse(file,recipientFixture().keys[0].secret)).toThrow('KeyMismatch');
+  const end = 9+file.readUInt32BE(5);
+  for (const i of [9+1, 9+17, end-1, end, end+16+38+6, file.length-65]) {
+    const bad = Buffer.from(file);
+    bad[i] ^= 1;
+    expect(() => parse(bad,keys[0].secret)).toThrow('RecipientAuth');
+  }
+  const mixed = Buffer.from(file);
+  mixed[9+50] = 1;
+  expect(() => decode(mixed,[])).toThrow('MixedMode');
+  mixed[9+50] = 2;
+  expect(() => parse(mixed,keys[0].secret)).toThrow('AppKey');
+  const duplicate = recipientFixture({compact:true,duplicate:true});
+  expect(() => decode(duplicate.file,[])).toThrow('Damaged');
+  const restricted = recipientFixture({compact:true,restrictions:{onlyMobileNetwork:true}});
+  expect(() => parse(restricted.file,restricted.keys[0].secret)).toThrow('Policy');
+  const missing = recipientFixture({compact:true,missingPolicy:true});
+  expect(() => parse(missing.file,missing.keys[0].secret)).toThrow('Policy');
+  const issuer = recipientFixture({compact:true,issuer:true});
+  expect(() => parse(issuer.file,issuer.keys[0].secret)).toThrow('Issuer');
+  const pass = fixture(5,keys[0].secret);
+  expect(() => parse(pass,keys[0].secret)).toThrow('Damaged');
+  for (let i=0; i<file.length; i++) expect(() => decode(file.subarray(0,i), [])).toThrow();
 });

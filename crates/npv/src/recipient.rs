@@ -1,5 +1,5 @@
-//! Signed NPVS v1 recipient profile documented by NpvTunnel's archived creator
-//! server (see docs/REFERENCES.md). No application keys or issuer requests.
+//! P-256 recipients for signed NPVS v1 and compact v5 (see docs/REFERENCES.md).
+//! Only the user supplies a private key. No application keys or issuer requests.
 use super::{Envelope, Error, Result, Value, json, password, v1_frame};
 use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,
@@ -18,7 +18,7 @@ use p256::{
     pkcs8::DecodePrivateKey,
 };
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
 fn field<const N: usize>(value: &Value) -> Result<[u8; N]> {
@@ -42,6 +42,23 @@ fn key_bytes(input: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
 }
 
 fn private(input: &[u8]) -> Result<SecretKey> {
+    if input.len() > 4096 {
+        return Err(Error::PrivateKey);
+    }
+    let input = input.trim_ascii();
+    if let Some(pem) = input.strip_prefix(b"-----BEGIN PRIVATE KEY-----") {
+        let body = pem
+            .strip_suffix(b"-----END PRIVATE KEY-----")
+            .ok_or(Error::PrivateKey)?;
+        let token = Zeroizing::new(
+            body.iter()
+                .copied()
+                .filter(|b| !b.is_ascii_whitespace())
+                .collect::<Vec<_>>(),
+        );
+        let der = key_bytes(&token).map_err(|_| Error::PrivateKey)?;
+        return SecretKey::from_pkcs8_der(&der).map_err(|_| Error::PrivateKey);
+    }
     let bytes = key_bytes(input).map_err(|_| Error::PrivateKey)?;
     if bytes.len() == 32 {
         SecretKey::from_slice(&bytes).map_err(|_| Error::PrivateKey)
@@ -81,8 +98,26 @@ pub fn read(frame: &[u8], env: &Envelope, header: &Value, key: Option<&[u8]>) ->
         .and_then(|vk| vk.verify(signed, &sig))
         .map_err(|_| Error::Signature)?;
 
+    check_policy(&header["policy"])?;
+    let entries = header["recipients"].as_array().ok_or(Error::Damaged)?;
+    if !(1..=1024).contains(&entries.len()) {
+        return Err(Error::Damaged);
+    }
+    let mut wraps = Wraps::new();
+    for entry in entries {
+        let fp = field::<32>(&entry["fp"])?;
+        if wraps.insert(fp, field::<93>(&entry["wrap"])?).is_some() {
+            return Err(Error::Damaged);
+        }
+    }
+    let dek = unwrap(&id, &wraps, key)?;
+    let body = password::unseal(&dek, env.nonce, env.body, env.header)
+        .map_err(|_| Error::RecipientAuth)?;
+    json::parse(&body)
+}
+
+pub fn check_policy(policy: &Value) -> Result<()> {
     // An offline page cannot attest a device, network or trusted clock.
-    let policy = &header["policy"];
     if policy["onlyMobileNetwork"] != false
         || policy["attestationLevel"] != "NONE"
         || policy.get("expiresAt") != Some(&Value::Null)
@@ -101,28 +136,18 @@ pub fn read(frame: &[u8], env: &Envelope, header: &Value, key: Option<&[u8]>) ->
     {
         return Err(Error::Policy);
     }
-    let entries = header["recipients"].as_array().ok_or(Error::Damaged)?;
-    if !(1..=1024).contains(&entries.len()) {
-        return Err(Error::Damaged);
-    }
-    let mut seen = BTreeSet::new();
-    let mut wraps = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let fp = field::<32>(&entry["fp"])?;
-        if !seen.insert(fp) {
-            return Err(Error::Damaged);
-        }
-        wraps.push((fp, field::<93>(&entry["wrap"])?));
-    }
+    Ok(())
+}
+
+pub type Wraps = BTreeMap<[u8; 32], [u8; 93]>;
+
+pub fn unwrap(id: &[u8; 16], wraps: &Wraps, key: Option<&[u8]>) -> Result<Zeroizing<Vec<u8>>> {
     let secret = private(key.ok_or(Error::RecipientKey)?)?;
     let fp: [u8; 32] = Sha256::digest(secret.public_key().to_sec1_point(true).as_bytes()).into();
-    let (_, wrap) = wraps
-        .iter()
-        .find(|(other, _)| *other == fp)
-        .ok_or(Error::KeyMismatch)?;
+    let wrap = wraps.get(&fp).ok_or(Error::KeyMismatch)?;
     let peer = PublicKey::from_sec1_bytes(&wrap[..33]).map_err(|_| Error::Damaged)?;
     let nonce = Nonce::<U12>::try_from(&wrap[33..45]).map_err(|_| Error::Damaged)?;
-    let dek = wrapper(&secret, &peer, &fp, &id)?
+    wrapper(&secret, &peer, &fp, id)?
         .decrypt(
             &nonce,
             Payload {
@@ -131,10 +156,7 @@ pub fn read(frame: &[u8], env: &Envelope, header: &Value, key: Option<&[u8]>) ->
             },
         )
         .map(Zeroizing::new)
-        .map_err(|_| Error::RecipientAuth)?;
-    let body = password::unseal(&dek, env.nonce, env.body, env.header)
-        .map_err(|_| Error::RecipientAuth)?;
-    json::parse(&body)
+        .map_err(|_| Error::RecipientAuth)
 }
 
 // Each export gets a new ephemeral agreement key and an independent one-file

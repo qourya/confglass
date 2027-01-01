@@ -58,7 +58,7 @@
             await tick();
             credentialField?.focus();
           } else {
-            if (data.error === 'Issuer') access = 'open';
+            if (mode === 'open' && ['Issuer','Policy','RecipientAuth'].includes(data.error)) access = 'open';
             fail(data.error);
           }
         } else if ('opened' in data) {
@@ -87,10 +87,10 @@
 
   function convert() {
     if (!opened) return;
-    const { format, text } = opened;
+    const { format, text, recipient: forRecipient } = opened;
     clear('create');
     source = text;
-    access = format === 'NPVO1' ? 'open' : format === 'NPVS v1 · recipient' ? 'recipient' : 'password';
+    access = format === 'NPVO1' ? 'open' : forRecipient ? 'recipient' : 'password';
   }
 
   function choose(files: FileList | null) {
@@ -189,10 +189,10 @@
                 <span class="subtle">JSON</span>
               </div>
               <textarea id="result" readonly spellcheck="false" autocomplete="off" value={opened.text}></textarea>
-              {#if opened.format === 'NPVS v1 · recipient'}
+              {#if opened.recipient && opened.format === 'NPVS v1'}
                 <p class="notice">Recipient key accepted. Signature verified with the embedded key. Creator identity unconfirmed.</p>
               {:else if opened.format !== 'NPVO1'}
-                <p class="notice">Password accepted. Creator signature unverified.
+                <p class="notice">{opened.recipient ? 'Recipient key' : 'Password'} accepted. Creator signature unverified.
                   {#if opened.format === 'NPVS v5'}Field references are reconstructed. Check numeric values before use. The optional trailer is unverified.{/if}
                 </p>
               {/if}
@@ -257,7 +257,7 @@
             oninput={() => error = status = ''} onkeydown={(e) => { if (e.key === 'Enter') void run(); }}/>
           {#if recipient}
             <p class="notice" id="key-help">{mode === 'open'
-              ? 'Signed NPVS v1 · Use your 32-byte P-256 private key or unencrypted PKCS#8 DER, encoded as Base64 or Base64url. Keep it private.'
+              ? 'Use your 32-byte P-256 private key in Base64 or Base64url, or unencrypted PKCS#8 (PEM or Base64 DER). Keep it private.'
               : 'Use a compressed or uncompressed SEC1 public key. Never enter a private key here.'}</p>
           {/if}
         {/if}
@@ -284,8 +284,8 @@
       <dl>
         <dt>Open exports</dt><dd>Read and create unencrypted NPVO1 files, including those named .npvs.</dd>
         <dt>Password exports</dt><dd>Read NPVS v0, v1 and v5 with the creator password. NPV Tunnel accepted the open and password-protected v1 demos. New v1 exports are unsigned. Compatibility may vary by app version.</dd>
-        <dt>Recipient exports</dt><dd>Open signed NPVS v1 with your matching P-256 private key. Create experimental v1 files for one recipient. Restricted profiles and issuer links require a new export.</dd>
-        <dt>Locked formats</dt><dd>Legacy NPVT, application-key exports and v0 or v5 recipient files are recognized only. Ask the creator for an open or password-protected NPVS file.</dd>
+        <dt>Recipient exports</dt><dd>Open signed NPVS v1 and compact v5 with your matching P-256 private key. Create experimental v1 files for one recipient. Restricted profiles and issuer links require a new export.</dd>
+        <dt>Locked formats</dt><dd>Legacy NPVT, application-key exports and v0 recipient files are recognized only. Ask the creator for an open or password-protected NPVS file.</dd>
       </dl>
     </details>
   </main>

@@ -27,8 +27,12 @@ export function fixture(version: 0 | 1 | 5, password: string, duplicate = false,
     return envelope(header, seal(dek, nonce, json(sample), header));
   }
   const prefix = join(Buffer.of(1), randomBytes(49), Buffer.of(1), u16(0), u32(iters), salt, wrapped);
+  return compact(prefix, dek, nonce, {}, duplicate);
+}
+
+function compact(prefix: Buffer, dek: Buffer, nonce: Buffer, policy: unknown, duplicate = false, issuer = false) {
   const metaKey = Buffer.from(hkdfSync('sha256', dek, nonce, 'NPVS-v5/metadata', 32));
-  const header = join(prefix, block(seal(metaKey, nonce, json({ policy: {} }), prefix)));
+  const header = join(prefix, block(seal(metaKey, nonce, json({policy}), prefix)));
   const id = randomBytes(32);
   function field(seq: number, text: Buffer) {
     const info = join(Buffer.from('NPV-fields-v1/field/'), u16(seq));
@@ -37,16 +41,17 @@ export function fixture(version: 0 | 1 | 5, password: string, duplicate = false,
     const ciphertext = seal(key, Buffer.alloc(12), text, aad);
     return join(u16(seq), u16(0), u16(ciphertext.length), ciphertext);
   }
-  const table = json({ configs: [{ name: 10, host: 20, configType: 5, port: 443 }] });
+  const table = json(issuer ? {kind:'v2-issuer'} : { configs: [{ name: 10, host: 20, configType: 5, port: 443 }] });
   const label = field(10, Buffer.from('  demo  '));
-  return envelope(header, join(Buffer.from('NPF\x01'), id, u16(3), label,
-    duplicate ? label : field(20, json('npvs1:ZGVtby5pbnZhbGlk')), field(65535, table)));
+  const body = join(Buffer.from('NPF\x01'), id, u16(3), label,
+    duplicate ? label : field(20, json('npvs1:ZGVtby5pbnZhbGlk')), field(65535, table));
+  return join(Buffer.from('NPVS'),Buffer.of(5),block(header),nonce,block(body),Buffer.alloc(64));
 }
 
 const b64 = (bytes: Buffer) => bytes.toString('base64url');
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest();
 export function recipientFixture(options: {
-  duplicate?: boolean; badWrap?: boolean; badTag?: boolean; badFingerprint?: boolean;
+  compact?: boolean; missingPolicy?: boolean; duplicate?: boolean; badWrap?: boolean; badTag?: boolean; badFingerprint?: boolean;
   issuer?: boolean; restrictions?: Record<string, unknown>; mixed?: boolean;
 } = {}) {
   const {privateKey, publicKey} = generateKeyPairSync('ec', {namedCurve: 'prime256v1'});
@@ -71,14 +76,21 @@ export function recipientFixture(options: {
     const wrap = join(ephPub, iv, cipher.update(dek), cipher.final(), cipher.getAuthTag());
     if (options.badWrap) wrap[wrap.length-1] ^= 1;
     return {entry:{fp:b64(fp), wrap:b64(wrap)}, secret, publicKey:b64(pubKey), ecdh,
+      pem:pair.export({type:'pkcs8',format:'pem'}).toString(),
       pkcs8:pair.export({type:'pkcs8',format:'der'}).toString('base64')};
   });
+  const policy = {attestationLevel:'NONE', customServerMessage:'', displayMessage:'', expiresAt:null,
+    onlyMobileNetwork:false, ...options.restrictions};
+  const recipients = options.duplicate ? [keys[0].entry, keys[0].entry] : keys.map(k=>k.entry);
+  if (options.compact) {
+    const wraps = recipients.map(r => join(Buffer.from(r.fp,'base64url'),Buffer.from(r.wrap,'base64url')));
+    const prefix = join(Buffer.of(1), id, pk, Buffer.of(0), u16(wraps.length), ...wraps);
+    return {file:compact(prefix, dek, nonce, options.missingPolicy ? undefined : policy, false, options.issuer), keys};
+  }
   const header = json({
     configId:b64(id), creator:{fp:b64(options.badFingerprint ? randomBytes(32) : hash(pk)), pk:b64(pk)},
     issuedAt:new Date().toISOString(),
-    policy:{attestationLevel:'NONE', customServerMessage:'', displayMessage:'', expiresAt:null,
-      onlyMobileNetwork:false, ...options.restrictions},
-    recipients:options.duplicate ? [keys[0].entry, keys[0].entry] : keys.map(k=>k.entry),
+    policy, recipients,
     v:1, ...(options.mixed ? {passphrase:{}} : {})
   });
   const data = options.issuer ? {kind:'v2-issuer',issuerUrl:'https://demo.invalid/'} : sample;

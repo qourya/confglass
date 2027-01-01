@@ -105,7 +105,7 @@ fn identify_unsupported_profiles_without_requesting_credentials() {
     compact[52] = 1;
     assert_eq!(
         open(&envelope(5, &compact), b"").err(),
-        Some(Error::RecipientV5)
+        Some(Error::Damaged)
     );
     assert_eq!(
         create(br#"{"kind":"v2-issuer"}"#, None, &[]),

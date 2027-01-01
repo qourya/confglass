@@ -1,5 +1,5 @@
 export const maxBytes = 1024 * 1024;
-export interface Opened { format: string; count: number; text: string; references: string | null }
+export interface Opened { format: string; recipient: boolean; count: number; text: string; references: string | null }
 export interface Job {
   action: 'open' | 'create';
   input: Uint8Array;
@@ -15,10 +15,9 @@ export const messages: Record<string, string> = {
   Encoding: 'An encoded field is invalid. Check that the export is complete.',
   Format: 'This file has no recognized NPV header. To use plain JSON, choose Create file.',
   LegacyKey: 'Legacy NPVT requires an application key. This version of Confglass cannot open or create legacy files.',
-  RecipientV0: 'NPVS v0 recipient file. Confglass only supports the documented, signed v1 recipient format.',
-  RecipientV5: 'NPVS v5 recipient file. The v5 key wrapping and signature rules are unverified. Open it on the intended device in NPV Tunnel.',
+  RecipientV0: 'NPVS v0 recipient file. Confglass supports recipient keys for signed v1 and compact v5 only.',
   MixedMode: 'This file lists multiple protection methods. Confglass cannot verify this combination.',
-  PrivateKey: 'Use your P-256 private key in Base64 or Base64url. Supply the 32-byte scalar or an unencrypted PKCS#8 DER key.',
+  PrivateKey: 'Use your P-256 private key in Base64 or Base64url. Supply the 32-byte scalar or unencrypted PKCS#8 (PEM or Base64 DER).',
   PublicKey: 'Use the recipient’s P-256 public key in Base64 or Base64url (SEC1 format).',
   KeyMismatch: 'This private key does not match any recipient of this file.',
   Signature: 'The file signature or creator fingerprint is invalid. Ask the creator for a fresh export.',

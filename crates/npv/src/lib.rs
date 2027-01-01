@@ -20,7 +20,6 @@ pub enum Error {
     AppKey,
     RecipientKey,
     RecipientV0,
-    RecipientV5,
     MixedMode,
     PrivateKey,
     PublicKey,
@@ -39,6 +38,7 @@ pub enum Error {
 }
 pub struct Opened {
     pub format: &'static str,
+    pub recipient: bool,
     pub count: usize,
     pub text: String,
     pub references: Option<String>,
@@ -82,7 +82,7 @@ fn read(input: &[u8], password: &[u8], key: Option<&[u8]>) -> Result<Opened> {
     } else {
         input
     };
-    if key.is_some() && !input.starts_with(b"NPVS\x01") {
+    if key.is_some() && !matches!(input, [b'N', b'P', b'V', b'S', 1 | 5, ..]) {
         return Err(Error::Version);
     }
     let mut references = None;
@@ -133,16 +133,20 @@ fn read(input: &[u8], password: &[u8], key: Option<&[u8]>) -> Result<Opened> {
                     if v == 0 {
                         return Err(Error::RecipientV0);
                     }
-                    (
-                        "NPVS v1 · recipient",
-                        recipient::read(input, &env, &header, key)?,
-                    )
+                    ("NPVS v1", recipient::read(input, &env, &header, key)?)
                 } else {
                     return Err(Error::Damaged);
                 }
             }
             (5, body) => {
-                let (doc, original) = records::read(&Envelope::parse(body)?, password)?;
+                let (doc, original) = records::read(&Envelope::parse(body)?, password, key)
+                    .map_err(|e| {
+                        if key.is_some() && e == Error::Authentication {
+                            Error::RecipientAuth
+                        } else {
+                            e
+                        }
+                    })?;
                 references = Some(original);
                 ("NPVS v5", doc)
             }
@@ -166,6 +170,7 @@ fn read(input: &[u8], password: &[u8], key: Option<&[u8]>) -> Result<Opened> {
     }
     Ok(Opened {
         format,
+        recipient: key.is_some(),
         count,
         text,
         references,
@@ -289,7 +294,7 @@ mod wasm {
         let data = data.map_err(|e| format!("{e:?}"))?;
         Ok(serde_json::json!({
             "format":data.format, "count":data.count, "text":data.text,
-            "references":data.references
+            "references":data.references,"recipient":data.recipient
         })
         .to_string())
     }

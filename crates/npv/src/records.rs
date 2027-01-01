@@ -1,5 +1,5 @@
-//! NPVS v5 creator-password import.
-use super::{Cursor, Envelope, Error, LIMIT, Result, Value, json, password};
+//! NPVS v5 creator-password and recipient import.
+use super::{Cursor, Envelope, Error, LIMIT, Result, Value, json, password, recipient};
 use hkdf::Hkdf;
 use sha2::Sha256;
 use std::collections::BTreeMap;
@@ -13,28 +13,35 @@ fn subkey(key: &[u8], salt: &[u8], info: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
     Ok(out)
 }
 
-pub fn read(env: &Envelope, password: &[u8]) -> Result<(Value, String)> {
+pub fn read(env: &Envelope, password: &[u8], private: Option<&[u8]>) -> Result<(Value, String)> {
     let mut header = Cursor(env.header);
     if header.take(1)? != [1] {
         return Err(Error::Version);
     }
-    header.take(16 + 33)?;
+    let config_id: &[u8; 16] = header.take(16)?.try_into().unwrap();
+    header.take(33)?;
     let method = header.take(1)?[0];
     let entries = header.u16()? as usize;
     if entries > 1024 {
         return Err(Error::Damaged);
     }
-    header.take(entries * 125)?;
-    match method {
-        0 if entries > 0 => return Err(Error::RecipientV5),
-        0 => return Err(Error::Damaged),
-        2 => return Err(Error::AppKey),
-        1 => (),
-        _ => return Err(Error::Version),
+    let mut wraps = recipient::Wraps::new();
+    for _ in 0..entries {
+        let fp = header.take(32)?.try_into().unwrap();
+        let wrap = header.take(93)?.try_into().unwrap();
+        if wraps.insert(fp, wrap).is_some() {
+            return Err(Error::Damaged);
+        }
     }
-    let rounds = header.u32()?;
-    let salt = header.take(16)?;
-    let wrapped = header.take(60)?;
+    let passphrase = match method {
+        0 if wraps.is_empty() => return Err(Error::Damaged),
+        0 => None,
+        1 if !wraps.is_empty() => return Err(Error::MixedMode),
+        1 if private.is_some() => return Err(Error::Damaged),
+        1 => Some((header.u32()?, header.take(16)?, header.take(60)?)),
+        2 => return Err(Error::AppKey),
+        _ => return Err(Error::Version),
+    };
     let prefix = &env.header[..env.header.len() - header.0.len()];
     let metadata = header.block()?;
     if !header.0.is_empty() || metadata.len() < 16 {
@@ -59,10 +66,16 @@ pub fn read(env: &Envelope, password: &[u8]) -> Result<(Value, String)> {
         return Err(Error::Damaged);
     }
 
-    let dek = password::unwrap(password, salt, rounds, wrapped)?;
+    let dek = match passphrase {
+        Some((rounds, salt, wrapped)) => password::unwrap(password, salt, rounds, wrapped)?,
+        None => recipient::unwrap(config_id, &wraps, private)?,
+    };
     let key = subkey(&dek, env.nonce, b"NPVS-v5/metadata")?;
     let meta = password::unseal(&key[..], env.nonce, metadata, prefix)?;
-    json::parse(&meta)?;
+    let metadata = json::parse(&meta)?;
+    if private.is_some() {
+        recipient::check_policy(&metadata["policy"])?;
+    }
 
     let mut fields = BTreeMap::new();
     for (seq, record) in records {
@@ -77,6 +90,9 @@ pub fn read(env: &Envelope, password: &[u8]) -> Result<(Value, String)> {
         fields.insert(seq, password::unseal(&key[..], &[0; 12], record, &aad)?);
     }
     let mut doc = json::parse(&fields.remove(&u16::MAX).ok_or(Error::Damaged)?)?;
+    if doc["kind"] == "v2-issuer" {
+        return Err(Error::Issuer);
+    }
     // Keep the authenticated source available for comparison. In v5 a numeric
     // literal and a reference can be indistinguishable without a profile schema.
     let original = serde_json::to_string_pretty(&doc).map_err(|_| Error::Json)?;

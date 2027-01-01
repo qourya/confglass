@@ -10,3 +10,4 @@ writeFileSync(dir + 'open', 'NPVO1\n' + JSON.stringify(sample));
 const {file} = recipientFixture();
 writeFileSync(dir + 'recipient', file);
 writeFileSync(dir + 'base64', file.toString('base64url'));
+writeFileSync(dir + 'recipient-v5', recipientFixture({compact:true}).file);
