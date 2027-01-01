@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod json;
 mod password;
+mod recipient;
 mod records;
 use serde_json::Value;
 use zeroize::Zeroizing;
@@ -18,6 +19,16 @@ pub enum Error {
     LegacyKey,
     AppKey,
     RecipientKey,
+    RecipientV0,
+    RecipientV5,
+    MixedMode,
+    PrivateKey,
+    PublicKey,
+    KeyMismatch,
+    Signature,
+    RecipientAuth,
+    Policy,
+    Issuer,
     Version,
     Damaged,
     Password,
@@ -34,13 +45,46 @@ pub struct Opened {
 }
 
 pub fn open(input: &[u8], password: &[u8]) -> Result<Opened> {
-    if input.len() > LIMIT {
-        return Err(Error::Size);
-    }
     if password.len() > 1024 {
         return Err(Error::PasswordSize);
     }
+    read(input, password, None)
+}
+
+pub fn open_recipient(input: &[u8], key: &[u8]) -> Result<Opened> {
+    read(input, &[], Some(key))
+}
+
+fn read(input: &[u8], password: &[u8], key: Option<&[u8]>) -> Result<Opened> {
+    if input.len() > LIMIT {
+        return Err(Error::Size);
+    }
     let input = input.strip_prefix(b"\xef\xbb\xbf").unwrap_or(input);
+    // Accept one transport layer only, and only around a recognizable NPV frame.
+    let decoded;
+    let input = if input
+        .iter()
+        .filter(|b| !b.is_ascii_whitespace())
+        .take(4)
+        .eq(b"TlBW")
+    {
+        let token = Zeroizing::new(
+            input
+                .iter()
+                .copied()
+                .filter(|b| !b.is_ascii_whitespace())
+                .collect::<Vec<_>>(),
+        );
+        decoded = Zeroizing::new(json::base64_bytes(
+            std::str::from_utf8(&token).map_err(|_| Error::Encoding)?,
+        )?);
+        decoded.as_slice()
+    } else {
+        input
+    };
+    if key.is_some() && !input.starts_with(b"NPVS\x01") {
+        return Err(Error::Version);
+    }
     let mut references = None;
     let (format, doc) = if let Some(bytes) = input.strip_prefix(b"NPVO1") {
         if !matches!(bytes.first(), Some(b'{' | b' ' | b'\t' | b'\n' | b'\r')) {
@@ -53,10 +97,49 @@ pub fn open(input: &[u8], password: &[u8]) -> Result<Opened> {
         match bytes.split_first().ok_or(Error::Damaged)? {
             (&v @ (0 | 1), body) => {
                 let env = Envelope::parse(body)?;
-                (
-                    if v == 0 { "NPVS v0" } else { "NPVS v1" },
-                    password::read(&env, password)?,
-                )
+                let header = json::parse(env.header)?;
+                if !header.is_object() {
+                    return Err(Error::Damaged);
+                }
+                if header
+                    .get("v")
+                    .is_some_and(|hv| hv.as_u64() != Some(v.into()))
+                {
+                    return Err(Error::Version);
+                }
+                let pass = &header["passphrase"];
+                let recipients = match &header["recipients"] {
+                    Value::Null => false,
+                    Value::Array(entries) => !entries.is_empty(),
+                    _ => return Err(Error::Damaged),
+                };
+                let app = !header["appKey"].is_null();
+                if [!pass.is_null(), recipients, app]
+                    .into_iter()
+                    .filter(|b| *b)
+                    .count()
+                    > 1
+                {
+                    return Err(Error::MixedMode);
+                }
+                if !pass.is_null() && key.is_none() {
+                    (
+                        if v == 0 { "NPVS v0" } else { "NPVS v1" },
+                        password::read(&env, pass, password)?,
+                    )
+                } else if app {
+                    return Err(Error::AppKey);
+                } else if recipients {
+                    if v == 0 {
+                        return Err(Error::RecipientV0);
+                    }
+                    (
+                        "NPVS v1 · recipient",
+                        recipient::read(input, &env, &header, key)?,
+                    )
+                } else {
+                    return Err(Error::Damaged);
+                }
             }
             (5, body) => {
                 let (doc, original) = records::read(&Envelope::parse(body)?, password)?;
@@ -70,6 +153,9 @@ pub fn open(input: &[u8], password: &[u8]) -> Result<Opened> {
     } else {
         return Err(Error::Format);
     };
+    if doc["kind"] == "v2-issuer" {
+        return Err(Error::Issuer);
+    }
     let count = json::profile_count(&doc)?;
     let mut text = serde_json::to_string_pretty(&doc).map_err(|_| Error::Json)?;
     if text.len() > LIMIT {
@@ -87,13 +173,8 @@ pub fn open(input: &[u8], password: &[u8]) -> Result<Opened> {
 }
 
 pub fn create(input: &[u8], password: Option<&[u8]>, entropy: &[u8]) -> Result<Vec<u8>> {
-    if input.len() > LIMIT {
-        return Err(Error::Size);
-    }
-    let doc = json::parse(input)?;
-    json::profile_count(&doc)?;
-    let bytes = match password {
-        None => json::write_open(doc)?,
+    export(input, |doc| match password {
+        None => json::write_open(doc),
         Some(secret) => {
             if secret.is_empty() {
                 return Err(Error::Password);
@@ -102,13 +183,47 @@ pub fn create(input: &[u8], password: Option<&[u8]>, entropy: &[u8]) -> Result<V
                 return Err(Error::PasswordSize);
             }
             let plain = Zeroizing::new(serde_json::to_vec(&doc).map_err(|_| Error::Json)?);
-            password::write(&plain, secret, entropy)?
+            password::write(&plain, secret, entropy)
         }
-    };
+    })
+}
+
+pub fn create_recipient(
+    input: &[u8],
+    public: &[u8],
+    entropy: &[u8],
+    issued_at: &str,
+) -> Result<Vec<u8>> {
+    export(input, |doc| {
+        let plain = Zeroizing::new(serde_json::to_vec(&doc).map_err(|_| Error::Json)?);
+        recipient::write(&plain, public, entropy, issued_at)
+    })
+}
+
+fn export(input: &[u8], write: impl FnOnce(Value) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    if input.len() > LIMIT {
+        return Err(Error::Size);
+    }
+    let doc = json::parse(input)?;
+    if doc["kind"] == "v2-issuer" {
+        return Err(Error::Issuer);
+    }
+    json::profile_count(&doc)?;
+    let bytes = write(doc)?;
     if bytes.len() > LIMIT {
         return Err(Error::Size);
     }
     Ok(bytes)
+}
+
+fn v1_frame(header: &[u8], nonce: &[u8], sealed: &[u8]) -> Vec<u8> {
+    let mut out = b"NPVS\x01".to_vec();
+    out.extend((header.len() as u32).to_be_bytes());
+    out.extend(header);
+    out.extend(nonce);
+    out.extend((sealed.len() as u32).to_be_bytes());
+    out.extend(sealed);
+    out
 }
 
 // Every offset is checked even when usize is 32 bits on wasm.
@@ -141,7 +256,7 @@ impl<'a> Envelope<'a> {
         let header = c.block()?;
         let nonce = c.take(12)?;
         let body = c.block()?;
-        // Creator signature is outside the AEAD. Never present it as verified.
+        // Only the signed recipient profile verifies the final 64 bytes.
         if c.0.len() != 64 || body.len() < 16 || header.is_empty() {
             return Err(Error::Damaged);
         }
@@ -162,12 +277,37 @@ mod wasm {
     pub fn decode(input: Vec<u8>, secret: Vec<u8>) -> std::result::Result<String, String> {
         let file = Zeroizing::new(input);
         let secret = Zeroizing::new(secret);
-        let data = open(&file, &secret).map_err(|e| format!("{e:?}"))?;
+        result(open(&file, &secret))
+    }
+
+    #[wasm_bindgen]
+    pub fn decode_recipient(input: Vec<u8>, key: Vec<u8>) -> std::result::Result<String, String> {
+        result(open_recipient(&Zeroizing::new(input), &Zeroizing::new(key)))
+    }
+
+    fn result(data: Result<Opened>) -> std::result::Result<String, String> {
+        let data = data.map_err(|e| format!("{e:?}"))?;
         Ok(serde_json::json!({
             "format":data.format, "count":data.count, "text":data.text,
             "references":data.references
         })
         .to_string())
+    }
+
+    #[wasm_bindgen]
+    pub fn encode_recipient(
+        input: Vec<u8>,
+        public: Vec<u8>,
+        random: Vec<u8>,
+        issued_at: &str,
+    ) -> std::result::Result<Vec<u8>, String> {
+        create_recipient(
+            &Zeroizing::new(input),
+            &Zeroizing::new(public),
+            &Zeroizing::new(random),
+            issued_at,
+        )
+        .map_err(|e| format!("{e:?}"))
     }
 
     #[wasm_bindgen]

@@ -31,7 +31,7 @@ pub fn unseal(key: &[u8], nonce: &[u8], msg: &[u8], aad: &[u8]) -> Result<Zeroiz
         .map(Zeroizing::new)
         .map_err(|_| Error::Authentication)
 }
-fn seal(key: &[u8], nonce: &[u8], msg: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+pub fn seal(key: &[u8], nonce: &[u8], msg: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let cipher = ChaCha20Poly1305::new_from_slice(key).map_err(|_| Error::Entropy)?;
     let nonce = Nonce::try_from(nonce).map_err(|_| Error::Entropy)?;
     cipher
@@ -50,30 +50,25 @@ pub fn unwrap(
     let key = derive(password, salt, rounds)?;
     unseal(&key[..], &wrapped[..12], &wrapped[12..], salt)
 }
-pub fn read(env: &Envelope, password: &[u8]) -> Result<Value> {
-    let header = json::parse(env.header)?;
-    if !header.is_object() {
+pub fn read(env: &Envelope, block: &Value, password: &[u8]) -> Result<Value> {
+    if !block.is_object() {
         return Err(Error::Damaged);
     }
-    let Some(block) = header.get("passphrase").filter(|b| !b.is_null()) else {
-        return Err(if header.get("appKey").is_some_and(|k| !k.is_null()) {
-            Error::AppKey
-        } else if header["recipients"]
-            .as_array()
-            .is_some_and(|a| !a.is_empty())
-        {
-            Error::RecipientKey
-        } else {
-            Error::Damaged
-        });
-    };
-    if block["kdf"] != "pbkdf2-hmac-sha256" {
+    if block
+        .get("kdf")
+        .is_some_and(|kdf| kdf != "pbkdf2-hmac-sha256")
+    {
         return Err(Error::UnsupportedKdf);
     }
-    let rounds = block["iters"]
-        .as_u64()
-        .and_then(|n| n.try_into().ok())
-        .ok_or(Error::UnsupportedKdf)?;
+    // Older v0/v1 password envelopes can omit these two defaults. Never
+    // substitute for a malformed or explicitly unsupported parameter.
+    let rounds = match block.get("iters") {
+        None => ROUNDS,
+        Some(value) => value
+            .as_u64()
+            .and_then(|n| n.try_into().ok())
+            .ok_or(Error::UnsupportedKdf)?,
+    };
     let field = |name: &str| json::base64_bytes(block[name].as_str().ok_or(Error::Damaged)?);
     let key = unwrap(password, &field("salt")?, rounds, &field("wrap")?)?;
     let bytes = unseal(&key, env.nonce, env.body, env.header)?;
@@ -99,13 +94,7 @@ pub fn write(plain: &[u8], password: &[u8], random: &[u8]) -> Result<Vec<u8>> {
         }
     }))
     .map_err(|_| Error::Json)?;
-    let sealed = seal(dek, nonce, plain, &header)?;
-    let mut out = b"NPVS\x01".to_vec();
-    out.extend((header.len() as u32).to_be_bytes());
-    out.extend(header);
-    out.extend(nonce);
-    out.extend((sealed.len() as u32).to_be_bytes());
-    out.extend(sealed);
+    let mut out = super::v1_frame(&header, nonce, &seal(dek, nonce, plain, &header)?);
     // The public v1 interchange fixture reserves an empty signature slot.
     // This writer is explicitly unsigned, never impersonating a creator.
     out.extend([0; 64]);

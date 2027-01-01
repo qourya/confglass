@@ -26,7 +26,7 @@ pub fn read(env: &Envelope, password: &[u8]) -> Result<(Value, String)> {
     }
     header.take(entries * 125)?;
     match method {
-        0 if entries > 0 => return Err(Error::RecipientKey),
+        0 if entries > 0 => return Err(Error::RecipientV5),
         0 => return Err(Error::Damaged),
         2 => return Err(Error::AppKey),
         1 => (),

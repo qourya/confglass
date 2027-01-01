@@ -24,7 +24,7 @@ for (const p of packages) {
   const name = p.name + ' v' + p.version;
   if (!tree.has(name)) continue;
   const dir = dirname(p.manifest_path);
-  notice(name, join(dir, 'LICENSE-MIT'));
+  notice(name, join(dir, p.name === 'subtle' ? 'LICENSE' : 'LICENSE-MIT'));
   if (p.name === 'unicode-ident') notice(name, join(dir, 'LICENSE-UNICODE'));
 }
 const notices = [...licenses].map(([text, names]) => names.join(', ') + '\n\n' + text).join('\n\n');
