@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { fixture, sample } from './fixtures';
+import { fixture, recipientFixture, sample } from './fixtures';
 
 const portable = pathToFileURL('build/Confglass.html').href;
 const choose = (page: Page, buffer: Buffer, name = 'test.npvs') =>
@@ -138,3 +138,62 @@ test('an application-key export explains the lock and never prompts for a passwo
   await expect(page.locator('#result')).toHaveValue(/demo\.invalid/);
   await expect(page.getByText('Application key required')).toHaveCount(0);
 });
+
+for (const offline of [false,true]) {
+  test((offline ? 'offline' : 'online') + ' · signed v1 recipients and issuer pointers stay local', async ({page,context}) => {
+    await page.setViewportSize({width:320,height:680});
+    await page.goto('/confglass/');
+    await expect(page.getByText('Offline ready')).toBeVisible();
+    const events: string[] = [];
+    context.on('request', r => { if (!/^(blob|data):/.test(r.url())) events.push(r.resourceType()); });
+    page.on('websocket', () => events.push('websocket'));
+    page.on('console', e => {
+      // Chromium itself reports a diagnostic for masked inputs outside forms.
+      if (e.type() === 'verbose' && e.text().startsWith('[DOM] Password field is not contained in a form')) return;
+      events.push(e.type());
+    });
+    page.on('pageerror', () => events.push('pageerror'));
+    await page.evaluate(() => document.addEventListener('securitypolicyviolation', () => console.error('CSP')));
+    if (offline) await context.setOffline(true);
+    const {file,keys} = recipientFixture();
+    const recipient = keys[1];
+    await choose(page,file);
+    const keyField = page.getByLabel('Recipient private key');
+    await expect(keyField).toHaveAttribute('type','password');
+    await expect(keyField).toBeFocused();
+    await keyField.fill(recipientFixture().keys[0].secret);
+    await page.getByText('Open with key').click();
+    await expect(page.getByRole('alert')).toContainText('does not match');
+    await expect(keyField).toHaveValue('');
+    await expect(page.locator('textarea')).toHaveCount(0);
+    await keyField.fill(recipient.pkcs8);
+    await keyField.press('Enter');
+    await expect(page.getByText(/Signature verified/)).toBeVisible();
+    await expect(keyField).toHaveCount(0);
+    await page.getByText('Edit & export').click();
+    await expect(page.getByRole('radio',{name:'Recipient key'})).toBeChecked();
+    const publicKey = page.getByLabel('Recipient public key');
+    await expect(publicKey).toHaveValue('');
+    await publicKey.fill(recipient.publicKey);
+    await page.getByLabel('Protect with a password').check();
+    await expect(page.getByLabel('New password')).toHaveValue('');
+    await page.getByRole('radio',{name:'Recipient key'}).check();
+    await publicKey.fill(recipient.publicKey);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    const created = await save(page,'Download .npvs');
+    await page.getByRole('button',{name:'Open file',exact:true}).click();
+    await choose(page,created);
+    await keyField.fill(recipient.secret);
+    await keyField.press('Enter');
+    expect(JSON.parse((await save(page,'Download JSON')).toString())).toEqual(sample);
+    await page.getByLabel('Clear file').click();
+    const issuer = recipientFixture({issuer:true});
+    await choose(page,issuer.file);
+    await keyField.fill(issuer.keys[0].secret);
+    await keyField.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('No connection was made');
+    await expect(page.locator('input[type=password],textarea')).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0);
+    expect(events).toEqual([]);
+  });
+}
