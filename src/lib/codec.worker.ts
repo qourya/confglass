@@ -1,4 +1,4 @@
-import { decode, encode, initSync } from './wasm/npv.js';
+import { decode, decode_recipient, encode, encode_recipient, initSync } from './wasm/npv.js';
 import wasmData from './wasm/npv_bg.wasm?url&inline';
 import type { Job, Reply } from './codec';
 
@@ -16,14 +16,18 @@ try {
 }
 
 self.onmessage = ({ data }: MessageEvent<Job>) => {
-  const { input, secret, action, protect } = data;
-  const entropy = new Uint8Array(protect ? 72 : 0);
+  const { input, secret, action, access } = data;
+  const recipient = access === 'recipient';
+  const entropy = new Uint8Array(action === 'open' ? 0 : recipient ? 136 : access === 'password' ? 72 : 0);
   try {
     if (action === 'open') {
-      reply({ opened: JSON.parse(decode(input, secret)) });
+      const read = recipient ? decode_recipient : decode;
+      reply({ opened: JSON.parse(read(input, secret)) });
     } else {
-      if (protect) crypto.getRandomValues(entropy);
-      const encoded = new Uint8Array(encode(input, protect, secret, entropy));
+      if (entropy.length) crypto.getRandomValues(entropy);
+      const encoded = new Uint8Array(recipient
+        ? encode_recipient(input, secret, entropy, new Date().toISOString())
+        : encode(input, access === 'password', secret, entropy));
       reply({ encoded }, [encoded.buffer]);
     }
   } catch (error) {
