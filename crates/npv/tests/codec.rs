@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 fn explicit_errors() {
     for (input, error) in [
         (&b"NPVT1"[..], Error::LegacyKey),
-        (b"NPVTSUB1", Error::LegacyKey),
+        (b"NPVTSUB1", Error::LegacySubscriptionKey),
         (b"NPVS\x06", Error::Version),
         (b"NPVS\x01\xff\xff\xff\xff", Error::Damaged),
         (b"NPVO12", Error::Version),
@@ -111,4 +111,31 @@ fn identify_unsupported_profiles_without_requesting_credentials() {
         create(br#"{"kind":"v2-issuer"}"#, None, &[]),
         Err(Error::Issuer)
     );
+}
+
+#[test]
+fn legacy_plaintext_profiles_and_locked_tokens_remain_distinct() {
+    let profile = json!({"configType":5,"server":"demo.invalid","name":"npvs1:literal"});
+    for input in [
+        profile.clone(),
+        json!([profile]),
+        json!({"configs":[profile]}),
+    ] {
+        let opened = open(input.to_string().as_bytes(), b"").unwrap();
+        assert_eq!(opened.format, "Profile JSON");
+        assert_eq!(
+            serde_json::from_str::<Value>(&opened.text).unwrap()["configs"][0],
+            profile
+        );
+    }
+    for (bytes, expected) in [
+        (" NPVT1opaque", Error::LegacyKey),
+        ("NPVTSUB1opaque,NPVT1opaque", Error::LegacySubscriptionKey),
+        ("TlBWVDE=", Error::LegacyKey),
+        ("NPVT2", Error::Version),
+        (r#"{"appKey":{},"configs":[{"name":"x"}]}"#, Error::Format),
+        ("{}", Error::Format),
+    ] {
+        assert_eq!(open(bytes.as_bytes(), b"").err(), Some(expected));
+    }
 }

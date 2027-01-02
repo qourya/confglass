@@ -90,7 +90,7 @@
     const { format, text, recipient: forRecipient } = opened;
     clear('create');
     source = text;
-    access = format === 'NPVO1' ? 'open' : forRecipient ? 'recipient' : 'password';
+    access = ['NPVO1','Profile JSON'].includes(format) ? 'open' : forRecipient ? 'recipient' : 'password';
   }
 
   function choose(files: FileList | null) {
@@ -162,7 +162,7 @@
       </nav>
       <div class="work" aria-busy={busy}>
         {#if mode === 'open'}
-          <input type="file" hidden accept=".npvt,.npvs,.npvo" bind:this={picker}
+          <input type="file" hidden accept=".npvt,.npvs,.npvo,.json" bind:this={picker}
             onchange={() => { choose(picker?.files ?? null); if (picker) picker.value = ''; }}/>
           {#if !file}
             <button class={["drop", { dragging }]} disabled={!ready || busy}
@@ -172,7 +172,7 @@
               ondrop={(e) => { e.preventDefault(); dragging = false; choose(e.dataTransfer?.files ?? null); }}>
               <Folder/>
               <strong>{dragging ? 'Release to open' : 'Drop your file here'}</strong>
-              <span class="file-types">.npvs <span>·</span> .npvt detection only <span>·</span> 1 MiB max</span>
+              <span class="file-types">.npvs <span>·</span> .npvt <span>·</span> .json <span>·</span> 1 MiB max</span>
               <span class="primary"><Icon name="up"/>{ready || error ? 'Choose file' : 'Starting…'}</span>
             </button>
           {:else}
@@ -191,7 +191,7 @@
               <textarea id="result" readonly spellcheck="false" autocomplete="off" value={opened.text}></textarea>
               {#if opened.recipient && opened.format === 'NPVS v1'}
                 <p class="notice">Recipient key accepted. Signature verified with the embedded key. Creator identity unconfirmed.</p>
-              {:else if opened.format !== 'NPVO1'}
+              {:else if !['NPVO1','Profile JSON'].includes(opened.format)}
                 <p class="notice">{opened.recipient ? 'Recipient key' : 'Password'} accepted. Creator signature unverified.
                   {#if opened.format === 'NPVS v5'}Field references are reconstructed. Check numeric values before use. The optional trailer is unverified.{/if}
                 </p>
@@ -282,10 +282,10 @@
     <details>
       <summary><Icon name="info" size={17}/>File compatibility<Icon name="chevron" size={17}/></summary>
       <dl>
-        <dt>Open exports</dt><dd>Read and create unencrypted NPVO1 files, including those named .npvs.</dd>
+        <dt>Open exports</dt><dd>Read and create NPVO1 files. Open decoded legacy profiles as JSON, including files named .npvt.</dd>
         <dt>Password exports</dt><dd>Read NPVS v0, v1 and v5 with the creator password. NPV Tunnel accepted the open and password-protected v1 demos. New v1 exports are unsigned. Compatibility may vary by app version.</dd>
         <dt>Recipient exports</dt><dd>Open signed NPVS v1 and compact v5 with your matching P-256 private key. Create experimental v1 files for one recipient. Restricted profiles and issuer links require a new export.</dd>
-        <dt>Locked formats</dt><dd>Legacy NPVT, application-key exports and v0 recipient files are recognized only. Ask the creator for an open or password-protected NPVS file.</dd>
+        <dt>Locked formats</dt><dd>Encrypted NPVT1 and NPVTSUB1, “Anyone with the app” and v0 recipient files are recognized only. Ask the creator for an open or password-protected NPVS file.</dd>
       </dl>
     </details>
   </main>
