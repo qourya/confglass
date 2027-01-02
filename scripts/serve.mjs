@@ -8,6 +8,8 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 createServer(async (request, response) => {
   // The Pages branch serves the self-contained document at the project root.
   const path = request.url === '/confglass/' ? '/Confglass.html'
+    : request.url === '/seal/' || request.url === '/confglass/seal/' ? '/seal/index.html'
+    : request.url === '/confglass/Confglass.html' ? '/Confglass.html'
     : request.url === '/' ? '/index.html' : request.url;
   if (!/^\/[\w./-]+$/.test(path) || path.includes('..') || !mime[extname(path)]) {
     response.writeHead(404).end();

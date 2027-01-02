@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { download } from './local';
   import { onMount, tick } from 'svelte';
   import { maxBytes, messages, type Job, type Opened, type Reply } from './codec';
   import CodecWorker from './codec.worker.ts?worker&inline';
@@ -8,7 +9,6 @@
   let worker: Worker;
   let picker = $state<HTMLInputElement>();
   let credentialField: HTMLInputElement | undefined = $state();
-  let dark = $state(false);
   let ready = $state(false);
   let busy = $state(false);
   let dragging = $state(false);
@@ -31,17 +31,7 @@
     if (code === 'Worker') ready = false;
   }
 
-  function download(data: Uint8Array<ArrayBuffer>, filename: string) {
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
   onMount(() => {
-    dark = matchMedia('(prefers-color-scheme: dark)').matches;
     try {
       worker = new CodecWorker();
       worker.onerror = () => fail('Worker');
@@ -127,22 +117,6 @@
   }
 </script>
 
-<svelte:window ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
-<div class={["app", { dark }]}>
-  <header>
-    <div class="bar">
-      <div class="brand"><img src="./glass.svg" alt="" width="35" height="35"/>Confglass</div>
-      <div class="tools">
-        <a href="https://github.com/qourya/confglass" rel="noreferrer" aria-label="Confglass on GitHub">
-          <Icon name="github" size={19}/><span>GitHub</span>
-        </a>
-        <span class="divider"></span>
-        <button class="icon-button" aria-label={dark ? 'Use light theme' : 'Use dark theme'} onclick={() => dark = !dark}>
-          <Icon name={dark ? 'sun' : 'moon'} size={20}/>
-        </button>
-      </div>
-    </div>
-  </header>
   <main>
     <div class="title">
       <h1>NPV opener</h1>
@@ -289,4 +263,3 @@
       </dl>
     </details>
   </main>
-</div>
