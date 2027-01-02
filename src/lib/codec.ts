@@ -1,12 +1,18 @@
 export const maxBytes = 1024 * 1024;
 export interface Opened { format: string; recipient: boolean; count: number; text: string; references: string | null }
+export interface Links {
+  items: {index:number; name:string; scheme:string; uri:string|null; errors:string[]; notes:string[]}[];
+  plain:string;
+  encoded:string;
+  omitted:string[];
+}
 export interface Job {
-  action: 'open' | 'create';
+  action: 'open' | 'create' | 'share';
   input: Uint8Array;
   secret: Uint8Array;
   access: 'open' | 'password' | 'recipient';
 }
-export type Reply = { ready: true } | { error: string } | { opened: Opened } | { encoded: Uint8Array<ArrayBuffer> };
+export type Reply = {links: Links} | { ready: true } | { error: string } | { opened: Opened } | { encoded: Uint8Array<ArrayBuffer> };
 
 export const messages: Record<string, string> = {
   Size: 'Use a file or configuration of 1 MiB or less, including export data.',

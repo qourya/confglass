@@ -1,4 +1,4 @@
-import { glass_transform, decode, decode_recipient, encode, encode_recipient, initSync } from './wasm/npv.js';
+import { share_links, glass_transform, decode, decode_recipient, encode, encode_recipient, initSync } from './wasm/npv.js';
 import wasmData from './wasm/npv_bg.wasm?url&inline';
 import type { Job, Reply } from './codec';
 
@@ -35,7 +35,9 @@ self.onmessage = ({ data }: MessageEvent<Job | GlassJob>) => {
   const recipient = access === 'recipient';
   const entropy = new Uint8Array(action === 'open' ? 0 : recipient ? 136 : access === 'password' ? 72 : 0);
   try {
-    if (action === 'open') {
+    if (action === 'share') {
+      reply({links: JSON.parse(share_links(input))});
+    } else if (action === 'open') {
       const read = recipient ? decode_recipient : decode;
       reply({ opened: JSON.parse(read(input, secret)) });
     } else {

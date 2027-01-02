@@ -1,7 +1,8 @@
 <script lang="ts">
   import { download } from './local';
   import { onMount, tick } from 'svelte';
-  import { maxBytes, messages, type Job, type Opened, type Reply } from './codec';
+  import ShareLinks from './ShareLinks.svelte';
+  import { maxBytes, messages, type Links, type Job, type Opened, type Reply } from './codec';
   import CodecWorker from './codec.worker.ts?worker&inline';
   import Folder from './Folder.svelte';
   import Icon from './Icon.svelte';
@@ -14,6 +15,7 @@
   let dragging = $state(false);
   let mode = $state<'open' | 'create'>('open');
   let file = $state<File>();
+  let links = $state<Links>();
   let opened = $state<Opened>();
   let appLocked = $state(false);
   let secret = $state('');
@@ -51,6 +53,8 @@
             if (mode === 'open' && ['Issuer','Policy','RecipientAuth'].includes(data.error)) access = 'open';
             fail(data.error);
           }
+        } else if ('links' in data) {
+          links = data.links;
         } else if ('opened' in data) {
           opened = data.opened;
           access = 'open';
@@ -68,6 +72,7 @@
     mode = next;
     file = undefined;
     appLocked = false;
+    links = undefined;
     opened = undefined;
     source = secret = status = '';
     if (ready) error = '';
@@ -108,7 +113,18 @@
     } catch { fail('Read'); }
   }
 
+  function share() {
+    if (busy || !ready) return;
+    const input = new TextEncoder().encode(opened?.text ?? source);
+    if (input.length > maxBytes) return fail('Size');
+    status = error = '';
+    busy = true;
+    const job: Job = {action:'share', access:'open', input, secret:new Uint8Array()};
+    worker.postMessage(job, [input.buffer]);
+  }
+
   function example() {
+    links = undefined;
     error = status = '';
     source = JSON.stringify({configs: [{name: 'Example profile', v2rayProfile: {
       configType: 5, server: 'example.invalid', serverPort: '443',
@@ -124,7 +140,7 @@
         <span class="ready" title="Works offline while this page stays open"><i></i>Offline ready</span>
       {/if}
     </div>
-    <p class="intro">Open and create configuration files for NPV Tunnel.</p>
+    <p class="intro">Open, create and convert NPV Tunnel configurations.</p>
     <section class="card" aria-label="NPV file tools">
       <nav aria-label="File operation">
         <button aria-pressed={mode === 'open'} disabled={busy} onclick={() => { if (mode !== 'open') clear('open'); }}>
@@ -167,7 +183,7 @@
                 <p class="notice">Recipient key accepted. Signature verified with the embedded key. Creator identity unconfirmed.</p>
               {:else if !['NPVO1','Profile JSON'].includes(opened.format)}
                 <p class="notice">{opened.recipient ? 'Recipient key' : 'Password'} accepted. Creator signature unverified.
-                  {#if opened.format === 'NPVS v5'}Field references are reconstructed. Check numeric values before use. The optional trailer is unverified.{/if}
+                  {#if opened.format === 'NPVS v5'}Only known text fields are reconstructed. Compare uncertain values with the original references. The optional trailer is unverified.{/if}
                 </p>
               {/if}
               {#if opened.references}
@@ -177,7 +193,7 @@
                 </details>
               {/if}
               <div class="actions">
-                <button class="quiet" onclick={convert}><Icon name="edit" size={16}/>Edit &amp; export</button>
+                <button class="quiet" disabled={busy} onclick={convert}><Icon name="edit" size={16}/>Edit &amp; export</button>
                 <button class="primary" onclick={() => opened && download(new TextEncoder().encode(opened.text), 'confglass.json')}>
                   <Icon name="down"/>Download JSON
                 </button>
@@ -204,7 +220,7 @@
           </div>
           <textarea id="json" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off"
             placeholder={'Paste JSON with a “configs” array'} bind:value={source} disabled={busy}
-            oninput={() => error = status = ''} maxlength={maxBytes}></textarea>
+            oninput={() => { links = undefined; error = status = ''; }} maxlength={maxBytes}></textarea>
           <div class="access" role="radiogroup" aria-label="File protection">
             {#each [['open','Open'], ['password','Protect with a password'], ['recipient','Recipient key']] as option}
               <label class="toggle">
@@ -242,6 +258,13 @@
               <Icon name={mode === 'open' ? 'lock' : 'down'}/>
               {busy ? 'Processing…' : mode === 'create' ? 'Download .npvs' : recipient ? 'Open with key' : 'Open with password'}
             </button>
+          </div>
+        {/if}
+        {#if links}
+          <ShareLinks result={links}/>
+        {:else if opened || (mode === 'create' && source.trim())}
+          <div class="actions">
+            <button class="quiet" disabled={!ready || busy} onclick={share}>Generate share links</button>
           </div>
         {/if}
         {#if status}<p class="success" role="status"><Icon name="check"/>{status}</p>{/if}
