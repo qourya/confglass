@@ -1,5 +1,6 @@
 //! Stateless NPV codec. No file system, network, logging or ambient randomness.
 #![forbid(unsafe_code)]
+pub mod glass;
 mod json;
 mod password;
 mod recipient;
@@ -282,6 +283,22 @@ impl<'a> Envelope<'a> {
 mod wasm {
     use super::*;
     use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen]
+    pub fn glass_transform(
+        input: Vec<u8>,
+        encrypt: bool,
+        text: bool,
+        random: Vec<u8>,
+    ) -> std::result::Result<Vec<u8>, String> {
+        glass::transform(
+            &Zeroizing::new(input),
+            encrypt,
+            text,
+            &Zeroizing::new(random),
+        )
+        .map_err(str::to_owned)
+    }
 
     #[wasm_bindgen]
     pub fn decode(input: Vec<u8>, secret: Vec<u8>) -> std::result::Result<String, String> {
