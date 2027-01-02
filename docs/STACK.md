@@ -26,3 +26,7 @@ Release metadata was checked at installation. The initial build uses Rust 1.101.
 
 
 The recipient profile uses RustCrypto p256 0.14.0 for ECDH and ECDSA and aes-gcm 0.11.1 for the standard recipient wrap. Both were the latest non-yanked stable crates at installation. No ambient random generator or issuer client is compiled into the Wasm module. The worker supplies fresh randomness for the content key, nonces, configuration ID, ephemeral key and independent one-file signing key. Recipient and password operations use separate entry points. See [the interoperability review](NPV-COMPATIBILITY.md) for what each reader authenticates.
+
+## Single-file distribution
+
+The offline build packages both pages in one HTML document. To avoid embedding two copies of the shared cryptography and Wasm runtime, this build uses one compiled module with separate Rust entry points for NPV, share export and the independent [Confglass format](GLASS.md). Each page owns a worker that terminates when switching tools. The encryption tool uses RustCrypto AES-GCM and HKDF with public application material. It offers broad access and no sender authentication. Future independently delivered tools can load separate modules.
