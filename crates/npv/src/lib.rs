@@ -5,6 +5,7 @@ mod json;
 mod password;
 mod recipient;
 mod records;
+pub mod share;
 use serde_json::Value;
 use zeroize::Zeroizing;
 
@@ -283,6 +284,13 @@ impl<'a> Envelope<'a> {
 mod wasm {
     use super::*;
     use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen]
+    pub fn share_links(input: Vec<u8>) -> std::result::Result<String, String> {
+        share::links(&Zeroizing::new(input))
+            .map(|v| v.to_string())
+            .map_err(|e| format!("{e:?}"))
+    }
 
     #[wasm_bindgen]
     pub fn glass_transform(
