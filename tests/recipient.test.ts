@@ -137,3 +137,18 @@ test('compact v5 uses only the explicit matching key and authenticates metadata 
   expect(() => parse(pass,keys[0].secret)).toThrow('Damaged');
   for (let i=0; i<file.length; i++) expect(() => decode(file.subarray(0,i), [])).toThrow();
 });
+
+test('v5 numeric collisions survive authenticated password and recipient imports', () => {
+  const secret = randomBytes(10).toString('hex');
+  const encrypted = fixture(5,secret,false,false,true);
+  const {file,keys} = recipientFixture({compact:true,collision:true});
+  for (const opened of [JSON.parse(decode(encrypted,Buffer.from(secret))),parse(file,keys[0].secret)]) {
+    const original = JSON.parse(opened.references);
+    expect(original.configs[0].v2rayProfile.server).toBe(20);
+    const expected = structuredClone(original);
+    expected.configs[0].name = '  demo  ';
+    expected.configs[0].v2rayProfile.flow = '  demo  ';
+    expected.configs[0].v2rayProfile.server = expected.configs[1].host = 'demo.invalid';
+    expect(JSON.parse(opened.text)).toEqual(expected);
+  }
+});

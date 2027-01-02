@@ -13,7 +13,7 @@ function seal(key: Buffer, nonce: Buffer, text: Buffer, aad: Buffer) {
 }
 
 export const sample = { configs: [{ name: 'Offline test', server: 'demo.invalid', port: 443 }] };
-export function fixture(version: 0 | 1 | 5, password: string, duplicate = false, defaults = false) {
+export function fixture(version: 0 | 1 | 5, password: string, duplicate = false, defaults = false, collision = false) {
   const salt = randomBytes(16), dek = randomBytes(32), iv = randomBytes(12), nonce = randomBytes(12);
   const iters = defaults ? 600000 : 1000;
   const kek = pbkdf2Sync(password, salt, iters, 32, 'sha256');
@@ -27,10 +27,10 @@ export function fixture(version: 0 | 1 | 5, password: string, duplicate = false,
     return envelope(header, seal(dek, nonce, json(sample), header));
   }
   const prefix = join(Buffer.of(1), randomBytes(49), Buffer.of(1), u16(0), u32(iters), salt, wrapped);
-  return compact(prefix, dek, nonce, {}, duplicate);
+  return compact(prefix, dek, nonce, {}, duplicate, false, collision);
 }
 
-function compact(prefix: Buffer, dek: Buffer, nonce: Buffer, policy: unknown, duplicate = false, issuer = false) {
+function compact(prefix: Buffer, dek: Buffer, nonce: Buffer, policy: unknown, duplicate = false, issuer = false, collision = false) {
   const metaKey = Buffer.from(hkdfSync('sha256', dek, nonce, 'NPVS-v5/metadata', 32));
   const header = join(prefix, block(seal(metaKey, nonce, json({policy}), prefix)));
   const id = randomBytes(32);
@@ -41,7 +41,10 @@ function compact(prefix: Buffer, dek: Buffer, nonce: Buffer, policy: unknown, du
     const ciphertext = seal(key, Buffer.alloc(12), text, aad);
     return join(u16(seq), u16(0), u16(ciphertext.length), ciphertext);
   }
-  const table = json(issuer ? {kind:'v2-issuer'} : { configs: [{ name: 10, host: 20, configType: 5, port: 443 }] });
+  const table = json(issuer ? {kind:'v2-issuer'} : collision ? {configs:[
+    {name:10,v2rayProfile:{configType:10,server:20,serverPort:20,port:20,alterId:10,subscriptionId:10,flow:10},other:{host:20}},
+    {host:20,port:10,configType:20,unknown:[10,20]}
+  ]} : { configs: [{ name: 10, host: 20, configType: 5, port: 443 }] });
   const label = field(10, Buffer.from('  demo  '));
   const body = join(Buffer.from('NPF\x01'), id, u16(3), label,
     duplicate ? label : field(20, json('npvs1:ZGVtby5pbnZhbGlk')), field(65535, table));
@@ -51,7 +54,7 @@ function compact(prefix: Buffer, dek: Buffer, nonce: Buffer, policy: unknown, du
 const b64 = (bytes: Buffer) => bytes.toString('base64url');
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest();
 export function recipientFixture(options: {
-  compact?: boolean; missingPolicy?: boolean; duplicate?: boolean; badWrap?: boolean; badTag?: boolean; badFingerprint?: boolean;
+  compact?: boolean; collision?: boolean; missingPolicy?: boolean; duplicate?: boolean; badWrap?: boolean; badTag?: boolean; badFingerprint?: boolean;
   issuer?: boolean; restrictions?: Record<string, unknown>; mixed?: boolean;
 } = {}) {
   const {privateKey, publicKey} = generateKeyPairSync('ec', {namedCurve: 'prime256v1'});
@@ -85,7 +88,7 @@ export function recipientFixture(options: {
   if (options.compact) {
     const wraps = recipients.map(r => join(Buffer.from(r.fp,'base64url'),Buffer.from(r.wrap,'base64url')));
     const prefix = join(Buffer.of(1), id, pk, Buffer.of(0), u16(wraps.length), ...wraps);
-    return {file:compact(prefix, dek, nonce, options.missingPolicy ? undefined : policy, false, options.issuer), keys};
+    return {file:compact(prefix, dek, nonce, options.missingPolicy ? undefined : policy, false, options.issuer, options.collision), keys};
   }
   const header = json({
     configId:b64(id), creator:{fp:b64(options.badFingerprint ? randomBytes(32) : hash(pk)), pk:b64(pk)},

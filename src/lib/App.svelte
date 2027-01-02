@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { download } from './local';
   import { onMount, tick } from 'svelte';
-  import { maxBytes, messages, type Job, type Opened, type Reply } from './codec';
+  import ShareLinks from './ShareLinks.svelte';
+  import { maxBytes, messages, type Links, type Job, type Opened, type Reply } from './codec';
   import CodecWorker from './codec.worker.ts?worker&inline';
   import Folder from './Folder.svelte';
   import Icon from './Icon.svelte';
@@ -8,12 +10,12 @@
   let worker: Worker;
   let picker = $state<HTMLInputElement>();
   let credentialField: HTMLInputElement | undefined = $state();
-  let dark = $state(false);
   let ready = $state(false);
   let busy = $state(false);
   let dragging = $state(false);
   let mode = $state<'open' | 'create'>('open');
   let file = $state<File>();
+  let links = $state<Links>();
   let opened = $state<Opened>();
   let appLocked = $state(false);
   let secret = $state('');
@@ -31,17 +33,7 @@
     if (code === 'Worker') ready = false;
   }
 
-  function download(data: Uint8Array<ArrayBuffer>, filename: string) {
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
   onMount(() => {
-    dark = matchMedia('(prefers-color-scheme: dark)').matches;
     try {
       worker = new CodecWorker();
       worker.onerror = () => fail('Worker');
@@ -61,6 +53,8 @@
             if (mode === 'open' && ['Issuer','Policy','RecipientAuth'].includes(data.error)) access = 'open';
             fail(data.error);
           }
+        } else if ('links' in data) {
+          links = data.links;
         } else if ('opened' in data) {
           opened = data.opened;
           access = 'open';
@@ -78,6 +72,7 @@
     mode = next;
     file = undefined;
     appLocked = false;
+    links = undefined;
     opened = undefined;
     source = secret = status = '';
     if (ready) error = '';
@@ -90,7 +85,7 @@
     const { format, text, recipient: forRecipient } = opened;
     clear('create');
     source = text;
-    access = format === 'NPVO1' ? 'open' : forRecipient ? 'recipient' : 'password';
+    access = ['NPVO1','Profile JSON'].includes(format) ? 'open' : forRecipient ? 'recipient' : 'password';
   }
 
   function choose(files: FileList | null) {
@@ -118,7 +113,18 @@
     } catch { fail('Read'); }
   }
 
+  function share() {
+    if (busy || !ready) return;
+    const input = new TextEncoder().encode(opened?.text ?? source);
+    if (input.length > maxBytes) return fail('Size');
+    status = error = '';
+    busy = true;
+    const job: Job = {action:'share', access:'open', input, secret:new Uint8Array()};
+    worker.postMessage(job, [input.buffer]);
+  }
+
   function example() {
+    links = undefined;
     error = status = '';
     source = JSON.stringify({configs: [{name: 'Example profile', v2rayProfile: {
       configType: 5, server: 'example.invalid', serverPort: '443',
@@ -127,22 +133,6 @@
   }
 </script>
 
-<svelte:window ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
-<div class={["app", { dark }]}>
-  <header>
-    <div class="bar">
-      <div class="brand"><img src="./glass.svg" alt="" width="35" height="35"/>Confglass</div>
-      <div class="tools">
-        <a href="https://github.com/qourya/confglass" rel="noreferrer" aria-label="Confglass on GitHub">
-          <Icon name="github" size={19}/><span>GitHub</span>
-        </a>
-        <span class="divider"></span>
-        <button class="icon-button" aria-label={dark ? 'Use light theme' : 'Use dark theme'} onclick={() => dark = !dark}>
-          <Icon name={dark ? 'sun' : 'moon'} size={20}/>
-        </button>
-      </div>
-    </div>
-  </header>
   <main>
     <div class="title">
       <h1>NPV opener</h1>
@@ -150,7 +140,7 @@
         <span class="ready" title="Works offline while this page stays open"><i></i>Offline ready</span>
       {/if}
     </div>
-    <p class="intro">Open and create configuration files for NPV Tunnel.</p>
+    <p class="intro">Open, create and convert NPV Tunnel configurations.</p>
     <section class="card" aria-label="NPV file tools">
       <nav aria-label="File operation">
         <button aria-pressed={mode === 'open'} disabled={busy} onclick={() => { if (mode !== 'open') clear('open'); }}>
@@ -162,7 +152,7 @@
       </nav>
       <div class="work" aria-busy={busy}>
         {#if mode === 'open'}
-          <input type="file" hidden accept=".npvt,.npvs,.npvo" bind:this={picker}
+          <input type="file" hidden accept=".npvt,.npvs,.npvo,.json" bind:this={picker}
             onchange={() => { choose(picker?.files ?? null); if (picker) picker.value = ''; }}/>
           {#if !file}
             <button class={["drop", { dragging }]} disabled={!ready || busy}
@@ -172,7 +162,7 @@
               ondrop={(e) => { e.preventDefault(); dragging = false; choose(e.dataTransfer?.files ?? null); }}>
               <Folder/>
               <strong>{dragging ? 'Release to open' : 'Drop your file here'}</strong>
-              <span class="file-types">.npvs <span>·</span> .npvt detection only <span>·</span> 1 MiB max</span>
+              <span class="file-types">.npvs <span>·</span> .npvt <span>·</span> .json <span>·</span> 1 MiB max</span>
               <span class="primary"><Icon name="up"/>{ready || error ? 'Choose file' : 'Starting…'}</span>
             </button>
           {:else}
@@ -191,9 +181,9 @@
               <textarea id="result" readonly spellcheck="false" autocomplete="off" value={opened.text}></textarea>
               {#if opened.recipient && opened.format === 'NPVS v1'}
                 <p class="notice">Recipient key accepted. Signature verified with the embedded key. Creator identity unconfirmed.</p>
-              {:else if opened.format !== 'NPVO1'}
+              {:else if !['NPVO1','Profile JSON'].includes(opened.format)}
                 <p class="notice">{opened.recipient ? 'Recipient key' : 'Password'} accepted. Creator signature unverified.
-                  {#if opened.format === 'NPVS v5'}Field references are reconstructed. Check numeric values before use. The optional trailer is unverified.{/if}
+                  {#if opened.format === 'NPVS v5'}Only known text fields are reconstructed. Compare uncertain values with the original references. The optional trailer is unverified.{/if}
                 </p>
               {/if}
               {#if opened.references}
@@ -203,7 +193,7 @@
                 </details>
               {/if}
               <div class="actions">
-                <button class="quiet" onclick={convert}><Icon name="edit" size={16}/>Edit &amp; export</button>
+                <button class="quiet" disabled={busy} onclick={convert}><Icon name="edit" size={16}/>Edit &amp; export</button>
                 <button class="primary" onclick={() => opened && download(new TextEncoder().encode(opened.text), 'confglass.json')}>
                   <Icon name="down"/>Download JSON
                 </button>
@@ -230,7 +220,7 @@
           </div>
           <textarea id="json" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off"
             placeholder={'Paste JSON with a “configs” array'} bind:value={source} disabled={busy}
-            oninput={() => error = status = ''} maxlength={maxBytes}></textarea>
+            oninput={() => { links = undefined; error = status = ''; }} maxlength={maxBytes}></textarea>
           <div class="access" role="radiogroup" aria-label="File protection">
             {#each [['open','Open'], ['password','Protect with a password'], ['recipient','Recipient key']] as option}
               <label class="toggle">
@@ -270,23 +260,29 @@
             </button>
           </div>
         {/if}
+        {#if links}
+          <ShareLinks result={links}/>
+        {:else if opened || (mode === 'create' && source.trim())}
+          <div class="actions">
+            <button class="quiet" disabled={!ready || busy} onclick={share}>Generate share links</button>
+          </div>
+        {/if}
         {#if status}<p class="success" role="status"><Icon name="check"/>{status}</p>{/if}
       </div>
       <div class="privacy">
         <Icon name="shield" size={19}/>
         <strong>Browser only</strong>
         <span class="divider"></span>
-        <span>Files, passwords and keys stay on this device.</span>
+        <span>Processed locally. No uploads. Your clipboard may sync.</span>
       </div>
     </section>
     <details>
       <summary><Icon name="info" size={17}/>File compatibility<Icon name="chevron" size={17}/></summary>
       <dl>
-        <dt>Open exports</dt><dd>Read and create unencrypted NPVO1 files, including those named .npvs.</dd>
+        <dt>Open exports</dt><dd>Read and create NPVO1 files. Open decoded legacy profiles as JSON, including files named .npvt.</dd>
         <dt>Password exports</dt><dd>Read NPVS v0, v1 and v5 with the creator password. NPV Tunnel accepted the open and password-protected v1 demos. New v1 exports are unsigned. Compatibility may vary by app version.</dd>
         <dt>Recipient exports</dt><dd>Open signed NPVS v1 and compact v5 with your matching P-256 private key. Create experimental v1 files for one recipient. Restricted profiles and issuer links require a new export.</dd>
-        <dt>Locked formats</dt><dd>Legacy NPVT, application-key exports and v0 recipient files are recognized only. Ask the creator for an open or password-protected NPVS file.</dd>
+        <dt>Locked formats</dt><dd>Encrypted NPVT1 and NPVTSUB1, “Anyone with the app” and v0 recipient files are recognized only. Ask the creator for an open or password-protected NPVS file.</dd>
       </dl>
     </details>
   </main>
-</div>

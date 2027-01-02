@@ -130,3 +130,14 @@ textarea { resize:vertical; min-height:160px; height:230px; font:13px/1.6 ui-mon
   .access { flex-direction:column; }
   .file-types { font-size:12px; gap:5px; }
 }
+.tool-switch { display:flex; align-items:center; width:min(764px,91%); margin:26px auto 0; gap:6px; }
+.tool-switch a { color:var(--muted); border-radius:9px; padding:9px 14px; font-size:14px; font-weight:580; }
+.tool-switch a:hover { color:var(--accent); }
+.tool-switch a[aria-current=page] { color:var(--accent); background:var(--wash); }
+.tool-switch + main { padding-top:24px; }
+@media(max-width:600px) {
+  .tool-switch { margin-top:16px; }
+  .tool-switch a { padding:8px 10px; gap:6px; }
+  .tools { gap:8px; }
+  .privacy { align-items:start; }
+}

@@ -1,5 +1,5 @@
 // Assemble a downloadable, self-contained copy from the same static production build.
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -62,3 +62,5 @@ ${notices}
 </html>
 `;
 writeFileSync('build/Confglass.html', html);
+mkdirSync('build/seal', {recursive:true});
+writeFileSync('build/seal/index.html', html);

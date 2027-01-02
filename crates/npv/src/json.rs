@@ -169,3 +169,44 @@ pub fn write_open(mut doc: Value) -> Result<Vec<u8>> {
     serde_json::to_writer(&mut out, &doc).map_err(|_| Error::Json)?;
     Ok(out)
 }
+
+// Plain JSON exported by other readers can contain an already decoded legacy
+// profile, a list, or the complete configs object. Never interpret a protected
+// frame or an envelope header as a cleartext export.
+pub fn read_plain(bytes: &[u8]) -> Result<Value> {
+    let doc = parse(bytes)?;
+    fn protected(value: &Value) -> bool {
+        ["passphrase", "appKey", "recipients", "wrap", "ciphertext"]
+            .iter()
+            .any(|key| value.get(key).is_some())
+    }
+    fn profile(value: &Value) -> bool {
+        value.is_object()
+            && !protected(value)
+            && (value.get("outbounds").is_some_and(Value::is_array)
+                || value
+                    .as_object()
+                    .is_some_and(|o| o.keys().any(|k| k.ends_with("Profile")))
+                || value.get("configType").is_some()
+                || value.get("protocol").is_some()
+                || value.get("server").is_some())
+    }
+    let wrapped = match doc {
+        Value::Object(ref obj) if obj.contains_key("configs") => {
+            if protected(&doc)
+                || doc["configs"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(protected))
+            {
+                return Err(Error::Format);
+            }
+            return Ok(doc);
+        }
+        Value::Array(ref values) if values.iter().all(profile) => {
+            serde_json::json!({"configs":doc})
+        }
+        _ if profile(&doc) => serde_json::json!({"configs":[doc]}),
+        _ => return Err(Error::Format),
+    };
+    parse(&serde_json::to_vec(&wrapped).map_err(|_| Error::Json)?)
+}

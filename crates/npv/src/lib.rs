@@ -1,9 +1,11 @@
 //! Stateless NPV codec. No file system, network, logging or ambient randomness.
 #![forbid(unsafe_code)]
+pub mod glass;
 mod json;
 mod password;
 mod recipient;
 mod records;
+pub mod share;
 use serde_json::Value;
 use zeroize::Zeroizing;
 
@@ -17,6 +19,7 @@ pub enum Error {
     Encoding,
     Format,
     LegacyKey,
+    LegacySubscriptionKey,
     AppKey,
     RecipientKey,
     RecipientV0,
@@ -91,7 +94,9 @@ fn read(input: &[u8], password: &[u8], key: Option<&[u8]>) -> Result<Opened> {
             return Err(Error::Version);
         }
         ("NPVO1", json::read_open(bytes)?)
-    } else if input.starts_with(b"NPVT1") || input.starts_with(b"NPVTSUB1") {
+    } else if input.trim_ascii_start().starts_with(b"NPVTSUB1") {
+        return Err(Error::LegacySubscriptionKey);
+    } else if input.trim_ascii_start().starts_with(b"NPVT1") {
         return Err(Error::LegacyKey);
     } else if let Some(bytes) = input.strip_prefix(b"NPVS") {
         match bytes.split_first().ok_or(Error::Damaged)? {
@@ -152,6 +157,8 @@ fn read(input: &[u8], password: &[u8], key: Option<&[u8]>) -> Result<Opened> {
             }
             _ => return Err(Error::Version),
         }
+    } else if matches!(input.trim_ascii_start().first(), Some(b'{' | b'[')) {
+        ("Profile JSON", json::read_plain(input)?)
     } else if input.starts_with(b"NPV") {
         return Err(Error::Version);
     } else {
@@ -277,6 +284,29 @@ impl<'a> Envelope<'a> {
 mod wasm {
     use super::*;
     use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen]
+    pub fn share_links(input: Vec<u8>) -> std::result::Result<String, String> {
+        share::links(&Zeroizing::new(input))
+            .map(|v| v.to_string())
+            .map_err(|e| format!("{e:?}"))
+    }
+
+    #[wasm_bindgen]
+    pub fn glass_transform(
+        input: Vec<u8>,
+        encrypt: bool,
+        text: bool,
+        random: Vec<u8>,
+    ) -> std::result::Result<Vec<u8>, String> {
+        glass::transform(
+            &Zeroizing::new(input),
+            encrypt,
+            text,
+            &Zeroizing::new(random),
+        )
+        .map_err(str::to_owned)
+    }
 
     #[wasm_bindgen]
     pub fn decode(input: Vec<u8>, secret: Vec<u8>) -> std::result::Result<String, String> {

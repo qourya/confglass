@@ -1,4 +1,4 @@
-import { decode, decode_recipient, encode, encode_recipient, initSync } from './wasm/npv.js';
+import { share_links, glass_transform, decode, decode_recipient, encode, encode_recipient, initSync } from './wasm/npv.js';
 import wasmData from './wasm/npv_bg.wasm?url&inline';
 import type { Job, Reply } from './codec';
 
@@ -15,12 +15,29 @@ try {
   reply({ error: 'Worker' });
 }
 
-self.onmessage = ({ data }: MessageEvent<Job>) => {
+type GlassJob = { action: 'glass'; input: Uint8Array; encrypt: boolean; text: boolean };
+self.onmessage = ({ data }: MessageEvent<Job | GlassJob>) => {
+  if (data.action === 'glass') {
+    const random = new Uint8Array(data.encrypt ? 44 : 0);
+    try {
+      if (data.encrypt) crypto.getRandomValues(random);
+      const encoded = new Uint8Array(glass_transform(data.input, data.encrypt, data.text, random));
+      reply({encoded}, [encoded.buffer]);
+    } catch (e) {
+      reply({error: typeof e === 'string' ? e : 'Failure'});
+    } finally {
+      random.fill(0);
+      data.input.fill(0);
+    }
+    return;
+  }
   const { input, secret, action, access } = data;
   const recipient = access === 'recipient';
   const entropy = new Uint8Array(action === 'open' ? 0 : recipient ? 136 : access === 'password' ? 72 : 0);
   try {
-    if (action === 'open') {
+    if (action === 'share') {
+      reply({links: JSON.parse(share_links(input))});
+    } else if (action === 'open') {
       const read = recipient ? decode_recipient : decode;
       reply({ opened: JSON.parse(read(input, secret)) });
     } else {

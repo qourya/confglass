@@ -50,7 +50,7 @@ for (const mode of ['online', 'offline', 'portable', 'pages']) {
     if (mode === 'offline' || mode === 'pages') await context.setOffline(true);
     const password = '  ' + randomUUID() + '  ';
     const data = JSON.stringify({ ...sample, marker: randomUUID(), label: '<img src="https://demo.invalid/">' });
-    await page.getByText('Create file').click();
+    await page.getByRole('button',{name:'Create file',exact:true}).click();
     await page.getByText('Use example').click();
     await expect(page.getByLabel('Configuration JSON')).toHaveValue(/example\.invalid/);
     await page.getByLabel('Configuration JSON').fill(data);
@@ -207,7 +207,7 @@ for (const offline of [false,true]) {
     await keyField.press('Enter');
     await expect(page.getByRole('alert')).toContainText('No connection was made');
     await expect(page.locator('input[type=password],textarea')).toHaveCount(0);
-    await page.getByText('Create file').click();
+    await page.getByRole('button',{name:'Create file',exact:true}).click();
     await page.getByLabel('Configuration JSON').fill('{"kind":"v2-issuer"}');
     await page.getByRole('radio',{name:'Recipient key'}).check();
     await publicKey.fill(recipient.publicKey);

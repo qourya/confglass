@@ -1,12 +1,18 @@
 export const maxBytes = 1024 * 1024;
 export interface Opened { format: string; recipient: boolean; count: number; text: string; references: string | null }
+export interface Links {
+  items: {index:number; name:string; scheme:string; uri:string|null; errors:string[]; notes:string[]}[];
+  plain:string;
+  encoded:string;
+  omitted:string[];
+}
 export interface Job {
-  action: 'open' | 'create';
+  action: 'open' | 'create' | 'share';
   input: Uint8Array;
   secret: Uint8Array;
   access: 'open' | 'password' | 'recipient';
 }
-export type Reply = { ready: true } | { error: string } | { opened: Opened } | { encoded: Uint8Array<ArrayBuffer> };
+export type Reply = {links: Links} | { ready: true } | { error: string } | { opened: Opened } | { encoded: Uint8Array<ArrayBuffer> };
 
 export const messages: Record<string, string> = {
   Size: 'Use a file or configuration of 1 MiB or less, including export data.',
@@ -14,7 +20,8 @@ export const messages: Record<string, string> = {
   Profiles: 'Include a configs array with 1 to 2,000 nonempty configuration objects.',
   Encoding: 'An encoded field is invalid. Check that the export is complete.',
   Format: 'This file has no recognized NPV header. To use plain JSON, choose Create file.',
-  LegacyKey: 'Legacy NPVT requires an application key. This version of Confglass cannot open or create legacy files.',
+  LegacyKey: 'Encrypted NPVT1 requires a legacy application key. Confglass can read an already decoded profile in JSON.',
+  LegacySubscriptionKey: 'Encrypted NPVTSUB1 subscriptions require a legacy application key. Confglass can read an already decoded profile list in JSON.',
   RecipientV0: 'NPVS v0 recipient file. Confglass supports recipient keys for signed v1 and compact v5 only.',
   MixedMode: 'This file lists multiple protection methods. Confglass cannot verify this combination.',
   PrivateKey: 'Use your P-256 private key in Base64 or Base64url. Supply the 32-byte scalar or unencrypted PKCS#8 (PEM or Base64 DER).',

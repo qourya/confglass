@@ -8,6 +8,12 @@ Open and create supported NPV Tunnel exports in the browser. The opener must wor
 
 Keep the interface fast and quiet. Provide inline feedback, keyboard access, readable small-screen layouts and deliberate downloads. Never put configuration values in URLs, analytics, storage or logs.
 
+## Offline distribution
+
+Keep “Anyone with the app” as an explicit unresolved NPV interoperability requirement. Track encrypted legacy NPVT separately. Require documented, legitimate local interfaces while retaining individual password and recipient checks. Preserve exact settings when translating readable configurations into standard links. Report any omissions and never imply universal client support.
+
+The independent Confglass sharing page lets anyone with the offline HTML open its own messages. It does not satisfy the NPV application-key requirement. Distribute both tools in one file that can be transferred before or during a blackout.
+
 ## Later tools
 
 - The local inspector explains VLESS, VMess, Trojan, Shadowsocks, WireGuard and OpenVPN links or files. Preserve unfamiliar fields when possible.
