@@ -107,3 +107,9 @@ test('no cross-profile or inactive transport merging, numeric host aliases or ma
   expect(result.plain).toBe('');
   expect(result.items.every(i=>i.errors.length)).toBe(true);
 });
+
+test('SSR profile protocol inside a wrapper describes SSR authentication',()=>{
+  const {protocol,ssrProtocol,...rest}=profiles[4];
+  expect(protocol).toBe('ssr');
+  expect(from({ssrProfile:{...rest,protocol:ssrProtocol}}).plain).toBe(uris[4]);
+});

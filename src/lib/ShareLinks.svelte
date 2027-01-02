@@ -29,7 +29,7 @@
     <p class="alert" role="alert">File settings omitted from links — {result.omitted.join(', ')}.</p>
   {/if}
   {#if available}
-    <p class="notice">Links and subscriptions expose credentials. Base64 is readable. Copying uses your system clipboard, which may sync across devices.</p>
+    <p class="notice">Links and subscriptions expose credentials, including WireGuard private keys. Base64 is readable. Copying uses your system clipboard, which may sync across devices.</p>
     {#if available < result.items.length}
       <p class="notice"><strong>Only {available} compatible {available===1 ? 'profile is' : 'profiles are'} included.</strong> See skipped fields below.</p>
     {/if}

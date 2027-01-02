@@ -94,7 +94,12 @@ impl Profile {
                 }
                 if let Some(inner) = value.as_object() {
                     for (k, v) in inner {
-                        p.add(k, v.clone());
+                        let name = if proto == "ssr" && k == "protocol" && v != "ssr" {
+                            "ssrProtocol"
+                        } else {
+                            k
+                        };
+                        p.add(name, v.clone());
                     }
                 } else {
                     p.errors.push(format!("Invalid {key}"));

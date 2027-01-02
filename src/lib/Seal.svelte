@@ -137,7 +137,7 @@
       {#if status}<p class="success" role="status">{status}</p>{/if}
     </div>
     <div class="privacy"><Icon name="shield"/><strong>Browser only</strong><span class="divider"></span>
-      <span>Text and files stay on this device. Copying uses your clipboard.</span>
+      <span>Processed locally. No uploads. Your clipboard may sync.</span>
     </div>
   </section>
   <details>

@@ -273,7 +273,7 @@
         <Icon name="shield" size={19}/>
         <strong>Browser only</strong>
         <span class="divider"></span>
-        <span>Files, passwords and keys stay on this device.</span>
+        <span>Processed locally. No uploads. Your clipboard may sync.</span>
       </div>
     </section>
     <details>
